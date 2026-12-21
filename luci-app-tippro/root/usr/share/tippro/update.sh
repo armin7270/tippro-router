@@ -26,8 +26,12 @@ version_gt() {
 fetch_latest() {
 	# Sets LATEST, APK_URL, IPK_URL; returns non-zero on failure.
 	local json
-	json=$("$WGET" -q -T 15 -O - --header="User-Agent: TipPro-Router" \
-		--header="Accept: application/vnd.github+json" "$API" 2>/dev/null) || return 1
+	if command -v curl >/dev/null 2>&1 && [ "$WGET" = wget ]; then
+		json=$(curl -fsSL --max-time 15 -A 'TipPro-Router' -H 'Accept: application/vnd.github+json' "$API" 2>/dev/null) || return 1
+	else
+		json=$("$WGET" -q -T 15 -O - --header="User-Agent: TipPro-Router" \
+			--header="Accept: application/vnd.github+json" "$API" 2>/dev/null) || return 1
+	fi
 	[ -n "$json" ] || return 1
 	LATEST=$(printf '%s' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
 	LATEST=${LATEST#v}
@@ -75,7 +79,13 @@ do_install() {
 		return 1
 	fi
 	log "downloading $url"
-	if ! "$WGET" -q -T 60 -O "$file" "$url" 2>/dev/null || [ ! -s "$file" ]; then
+	download_ok=0
+	if command -v curl >/dev/null 2>&1 && [ "$WGET" = wget ]; then
+		curl -fsSL --max-time 60 -o "$file" "$url" 2>/dev/null && download_ok=1
+	else
+		"$WGET" -q -T 60 -O "$file" "$url" 2>/dev/null && download_ok=1
+	fi
+	if [ "$download_ok" != 1 ] || [ ! -s "$file" ]; then
 		printf '{"ok":false,"error":"download_failed","current":"%s","latest":"%s"}\n' "$cur" "$LATEST"
 		log "download failed: $url"; return 1
 	fi
@@ -88,7 +98,6 @@ do_install() {
 		log "install failed: $file"; return 1
 	fi
 	rm -f /tmp/luci-indexcache* "$CACHE"
-	/etc/init.d/rpcd restart >/dev/null 2>&1
 	log "installed $LATEST (was $cur)"
 	printf '{"ok":true,"current":"%s","latest":"%s","update_available":0,"installed":true}\n' "$LATEST" "$LATEST"
 }
