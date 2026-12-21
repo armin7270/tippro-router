@@ -5,18 +5,16 @@ STOP=10
 USE_PROCD=1
 
 start_service() {
-	local autostart watchdog
-	autostart=$(uci -q get tippro.main.autostart)
+	local watchdog
 	watchdog=$(uci -q get tippro.main.watchdog)
 
-	# Auto-connect on boot with last selected config/mode.
-	if [ "$autostart" != "0" ] && [ -x /etc/init.d/passwall2 ]; then
-		( sleep 10; /etc/init.d/passwall2 restart >/dev/null 2>&1
-		  echo "$(date '+%Y-%m-%d %H:%M:%S') [tippro] autostart on boot" >> /tmp/tippro.log ) &
-	fi
-
-	# Iran direct list refresh in background.
-	( /usr/share/tippro/iran-update.sh >/dev/null 2>&1 ) &
+	# One-shot boot tasks (autostart + Iran list) as a named procd
+	# instance; no background subshells inside start_service.
+	procd_open_instance boot
+	procd_set_param command /bin/sh /usr/share/tippro/boot.sh
+	procd_set_param stdout 0
+	procd_set_param stderr 0
+	procd_close_instance
 
 	# Periodic in-panel update check (check only, install is one-click).
 	procd_open_instance updater
