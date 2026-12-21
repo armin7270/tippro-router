@@ -28,4 +28,4 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" dist/* \
             --title "TipPro Router ${GITHUB_REF_NAME}" \
-            --notes "پنل TipPro روتر (TipsTopNetwork) — نصب: \`apk add --allow-untrusted luci-app-tippro_*_all.apk\` (OpenWrt 25.12+) یا فایل ipk برای 24.10 و قدیمی‌تر. راهنمای فارسی در ریپو است. آپدیت درون پنل همین ریلیز را می‌بیند."
+            --notes "پنل TipPro روتر (TipsTopNetwork) — نصب: \`apk add --allow-untrusted luci-app-tippro_*_all.apk\` (OpenWrt 25.12+) یا فایل ipk برای فریمورهای opkg مثل Kwrt و 24.10. راهنمای فارسی در ریپو است. آپدیت درون پنل همین ریلیز را می‌بیند."
