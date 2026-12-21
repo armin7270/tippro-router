@@ -27,7 +27,10 @@ var I18N = {
 		panelUpdate:'به‌روزرسانی پنل', currentVersion:'نسخه فعلی', checkUpdate:'بررسی آپدیت', checking:'در حال بررسی…',
 		upToDate:'پنل به‌روز است', newVersion:'نسخه تازه آماده است', installUpdate:'دانلود و نصب', installing:'در حال نصب…',
 		updateAuto:'بررسی خودکار آپدیت', updateAutoDesc:'هر ۲۴ ساعت آخرین نسخه را از GitHub چک می‌کند؛ نصب با یک کلیک خودت است.',
-		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.' },
+		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
+		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
+		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
+		nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
 	en: { dir:'ltr', connect:'Connect', disconnect:'Disconnect', connecting:'Connecting…', connected:'Connected', disconnected:'Disconnected',
 		auto:'Auto connect', manual:'Manual', fastest:'Fastest', gaming:'Gaming', balance:'Balance',
 		configs:'Configs', devices:'Devices', settings:'Settings', log:'Live log', search:'Search…',
@@ -45,7 +48,10 @@ var I18N = {
 		panelUpdate:'Panel update', currentVersion:'Current version', checkUpdate:'Check for update', checking:'Checking…',
 		upToDate:'Panel is up to date', newVersion:'New version available', installUpdate:'Download & install', installing:'Installing…',
 		updateAuto:'Automatic update check', updateAutoDesc:'Checks GitHub every 24h for the latest version; install stays one click.',
-		updateFailed:'Update check failed; check the router internet.' }
+		updateFailed:'Update check failed; check the router internet.',
+		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
+		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
+		nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
 };
 
 var CSS = `
@@ -143,7 +149,7 @@ return view.extend({
 			if (status.state === 'connected') call('disconnect').then(function(){ status.state='disconnected'; draw(); });
 			else call('connect', { id: status.selected || '', mode: mode }).then(function(r){
 				if (r && r.ok) { status.state='connecting'; draw(); poll(); }
-				else ui.addNotification(null, E('p', {}, [r && r.error === 'passwall2_missing' ? t().passwallMissing : t().xrayMissing]));
+				else ui.addNotification(null, E('p', {}, [r && r.error === 'passwall2_missing' ? t().passwallMissing : t().nodeMissing]));
 			});
 		}
 		function poll() { setTimeout(function(){ callTippro().then(function(s){ status=s; draw(); if (s.state==='connecting') poll(); }); }, 4000); }
@@ -181,11 +187,11 @@ return view.extend({
 
 		function addSheet() {
 			var sub = E('input', { type: 'text', placeholder: t().subLink });
-			var cfg = E('input', { type: 'text', placeholder: t().configLink + ' / ' + t().qr });
+			var cfg = E('textarea', { placeholder: t().configLink + ' / ' + t().qr, rows: 3, style: 'width:100%' });
 			var file = E('input', { type: 'file' });
 			file.addEventListener('change', function() {
 				var f = file.files[0]; if (!f) return;
-				f.text().then(function(txt){ cfg.value = txt.trim().split('\n')[0]; });
+				f.text().then(function(txt){ cfg.value = txt.trim(); });
 			});
 			ui.showModal(t().addTitle, [
 				E('p', {}, [t().subLink]), sub,
@@ -193,11 +199,20 @@ return view.extend({
 				E('p', {}, [t().file]), file,
 				E('div', { 'class': 'right' }, [
 					E('button', { 'class': 'btn', click: ui.hideModal }, [t().close]),
-					E('button', { 'class': 'btn', click: function(){ navigator.clipboard.readText().then(function(x){ cfg.value=x; }); } }, [t().paste]),
+					E('button', { 'class': 'btn', click: function(){ if (!navigator.clipboard || !navigator.clipboard.readText) { ui.addNotification(null, E('p', {}, [t().pasteFail])); cfg.focus(); return; } navigator.clipboard.readText().then(function(x){ cfg.value=x; }).catch(function(){ ui.addNotification(null, E('p', {}, [t().pasteFail])); cfg.focus(); }); } }, [t().paste]),
 					E('button', { 'class': 'btn cbi-button-action', click: function() {
-						var done = function(){ ui.hideModal(); call('configs').then(function(r){ configs=r.configs||[]; draw(); }); };
-						if (sub.value) call('subscription_update', { url: sub.value }).then(done);
-						else if (cfg.value) call('config_add', { link: cfg.value }).then(done);
+						var done = function(r) {
+							if (r && r.ok) {
+								ui.hideModal();
+								ui.addNotification(null, E('p', {}, [(r.imported || 0) + ' ' + t().imported + (r.unsupported ? ' · ' + r.unsupported : '')]));
+								call('configs').then(function(x){ configs=x.configs||[]; draw(); });
+							} else {
+								ui.addNotification(null, E('p', {}, [t().importFail + ': ' + ((r && (r.detail || r.error)) || '?')]));
+							}
+						};
+						if (sub.value.trim()) call('subscription_update', { url: sub.value.trim() }).then(done);
+						else if (cfg.value.trim()) call('config_add', { link: cfg.value.trim() }).then(done);
+						else ui.addNotification(null, E('p', {}, [t().emptyAdd]));
 					} }, [t().save])
 				])
 			]);
