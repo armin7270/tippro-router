@@ -4,7 +4,7 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.1.7-r1';
+var TP_FRONTEND = '1.1.8-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 var TP_ACTIONS = [];
 function tpNote(what) {
@@ -155,7 +155,7 @@ return view.extend({
 
 			if (tab === 'connect') {
 				var disc = E('div', { 'class': 'disc ' + (status.state || 'disconnected'), click: toggleConnect },
-					[status.state === 'connected' ? t().disconnect : status.state === 'connecting' ? t().connecting : t().connect]);
+					[status.state === 'disconnected' || !status.state ? t().connect : t().disconnect]);
 				body.appendChild(E('div', { 'class': 'card', style: 'text-align:center' }, [
 					disc,
 					E('div', {}, [(status.state === 'connected' ? t().connected : status.state === 'connecting' ? t().connecting : t().disconnected)]),
@@ -172,10 +172,10 @@ return view.extend({
 		}
 
 		function toggleConnect() {
-			if (status.state === 'connected') call('disconnect').then(function(){ status.state='disconnected'; draw(); });
+			if (status.state === 'connected' || status.state === 'connecting') call('disconnect').then(function(){ status.state='disconnected'; draw(); });
 			else call('connect', { id: status.selected || '', mode: mode }).then(function(r){
 				if (r && r.ok) { status.state='connecting'; draw(); poll(); }
-				else ui.addNotification(null, E('p', {}, [r && r.error === 'passwall2_missing' ? t().passwallMissing : t().nodeMissing]));
+				else { ui.addNotification(null, E('p', {}, [r && r.error === 'passwall2_missing' ? t().passwallMissing : r && r.error === 'core_not_running' ? 'هسته PassWall2 روشن نشد (Core: NOT RUNNING)؛ گزارش تشخیصی را برای آنا بفرست.' : t().nodeMissing])); status.state='connecting'; draw(); poll(); }
 			});
 		}
 		function poll() { setTimeout(function(){ callTippro().then(function(s){ status=s; draw(); if (s.state==='connecting') poll(); }); }, 4000); }
@@ -391,34 +391,37 @@ return view.extend({
 					E('button', { 'class': 'act', click: function(ev) {
 						var btn = ev && ev.currentTarget;
 						if (btn) { btn.disabled = true; btn.textContent = t().diagMaking; }
-						tpNote('diagnostic requested');
+					tpNote('diagnostic requested');
+						var area = E('textarea', { rows: 18, readonly: 'readonly', style: 'width:100%;direction:ltr;text-align:left;font-size:12px' });
+						area.value = t().diagMaking;
+						var msg = E('p', { style: 'font-weight:700' }, ['']);
+						var report = '';
+						ui.showModal(t().diag, [
+							area, msg,
+							E('div', { 'class': 'right' }, [
+								E('button', { 'class': 'btn', click: ui.hideModal }, [t().close]),
+								E('button', { 'class': 'btn', click: function() {
+									var a = document.createElement('a');
+									a.href = URL.createObjectURL(new Blob([report], { type: 'text/plain' }));
+									a.download = 'tippro-diagnostic.txt'; a.click(); URL.revokeObjectURL(a.href);
+								} }, [t().save]),
+								E('button', { 'class': 'btn cbi-button-action', click: function() {
+									area.focus(); area.select();
+									var done = function() { msg.textContent = '✅ ' + t().diagCopied; };
+									if (navigator.clipboard && navigator.clipboard.writeText)
+										navigator.clipboard.writeText(report).then(done, function(){ msg.textContent = t().diagCopyFail; });
+									else if (document.execCommand && document.execCommand('copy')) done();
+									else msg.textContent = t().diagCopyFail;
+								} }, [t().copy])
+							])
+						]);
 						call('diagnostic', { actions: TP_ACTIONS.join('\n'), frontend: TP_FRONTEND }).then(function(r) {
 							if (btn) { btn.disabled = false; btn.textContent = t().diag; }
-							var report = (r && r.report) || '';
-							var area = E('textarea', { rows: 18, readonly: 'readonly', style: 'width:100%;direction:ltr;text-align:left;font-size:12px' });
-							area.value = report;
-							var msg = E('p', { style: 'font-weight:700' }, ['']);
-							ui.showModal(t().diag, [
-								area, msg,
-								E('div', { 'class': 'right' }, [
-									E('button', { 'class': 'btn', click: ui.hideModal }, [t().close]),
-									E('button', { 'class': 'btn', click: function() {
-										var a = document.createElement('a');
-										a.href = URL.createObjectURL(new Blob([report], { type: 'text/plain' }));
-										a.download = 'tippro-diagnostic.txt'; a.click(); URL.revokeObjectURL(a.href);
-									} }, [t().save]),
-									E('button', { 'class': 'btn cbi-button-action', click: function() {
-										area.focus(); area.select();
-										var done = function() { msg.textContent = '✅ ' + t().diagCopied; };
-										if (navigator.clipboard && navigator.clipboard.writeText)
-											navigator.clipboard.writeText(report).then(done, function(){ msg.textContent = t().diagCopyFail; });
-										else if (document.execCommand && document.execCommand('copy')) done();
-										else msg.textContent = t().diagCopyFail;
-									} }, [t().copy])
-								])
-							]);
+							report = (r && r.report) || '';
+							area.value = report || 'گزارش خالی برگشت؛ یک بار دیگر بزن و اگر باز خالی بود از همین صفحه عکس بفرست.';
 						}, function(e) {
 							if (btn) { btn.disabled = false; btn.textContent = t().diag; }
+							area.value = 'ساخت گزارش ناموفق بود: ' + (e && e.message ? e.message : e) + '\nاز همین صفحه عکس بگیر و برای آنا بفرست.';
 						});
 					} }, [t().diag])
 				]),

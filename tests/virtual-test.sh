@@ -63,7 +63,24 @@ for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
 case "$*" in *api.github.com*) body=$(cat "$MOCKGH");; *) body=$(cat "$MOCKFETCH") || exit 1;; esac
 if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
 EOF
+cat > "$T/bin/pidof" <<'EOF'
+#!/bin/sh
+[ -f "$MOCKCORE" ] && { echo 4242; exit 0; }
+exit 1
+EOF
+cat > "$T/bin/ss" <<'EOF'
+#!/bin/sh
+[ -f "$MOCKCORE" ] && echo "LISTEN 0 4096 127.0.0.1:1070 0.0.0.0:*"
+exit 0
+EOF
+cat > "$T/bin/wget" <<'EOF'
+#!/bin/sh
+# hanging wget (broken DNS): must be killed by run_timeout
+[ -n "${MOCKWGET_HANG:-}" ] && sleep 30
+echo 203.0.113.7
+EOF
 chmod +x "$T/bin/"*
+export MOCKCORE=$T/core; touch $T/core
 export MOCKDB=$T/db MOCKLOG=$T/log MOCKNFT=$T/nft MOCKFETCH=$T/fetch MOCKGH=$T/gh
 export TIPPRO_UCI=$T/bin/uci TIPPRO_LINKS_FILE=$T/links.conf
 export TIPPRO_SUBSCRIBE_LUA=$T/subscribe.lua TIPPRO_PW_INIT=$T/bin/passwall2-init
@@ -72,6 +89,9 @@ export TIPPRO_IMPORT=$PKG/root/usr/share/tippro/import.sh
 export TIPPRO_UPDATE=$PKG/root/usr/share/tippro/update.sh
 export TIPPRO_IRAN=$PKG/root/usr/share/tippro/iran-update.sh
 export TIPPRO_DEVICE_ACTION=$PKG/root/usr/share/tippro/device-action.sh
+export TIPPRO_APPLY=$PKG/root/usr/share/tippro/apply.sh
+mkdir -p $T/geo; touch $T/geo/geosite.dat $T/geo/geoip.dat; export TIPPRO_GEO_DIR=$T/geo
+export TIPPRO_EXITIP_CACHE=$T/exitip
 export TIPPRO_PW_PRESENT=1 TIPPRO_NO_IP=1 TIPPRO_IRAN_OUT=$T/iran.txt TIPPRO_VERSION_FILE=$T/version
  echo 1.1.5-r1 > $T/version; printf 'a.ir
 ' > $T/iran.txt
@@ -183,7 +203,7 @@ $TIPPRO_UCI -q set tippro.main.update_auto=1
 # panel status exposes the auto-update result message
 has "وضعیت پنل نتیجه آپدیت را نشان می‌دهد" "$(call status '{}')" 'update_message'
 # upgrade path from installed 1.1.3: its one-click install reaches 1.1.4
-printf '{"tag_name":"v1.1.5-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v1.1.5-r1/luci-app-tippro_1.1.7-r1_all.ipk"}]}' > "$MOCKGH"
+printf '{"tag_name":"v1.1.5-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v1.1.5-r1/luci-app-tippro_1.1.8-r1_all.ipk"}]}' > "$MOCKGH"
 echo '1.1.3-r1' > $T/version
 has "مسیر آپدیت از 1.1.3 نصب‌شده" "$(sh $ROOT/tests/fixtures/update-1.1.3.sh install)" '"installed":true'
 ok "از 1.1.3 به 1.1.4 رسید" "$(cat $T/version)" "1.1.5-r1"
@@ -195,7 +215,7 @@ touch $T/rootfs/etc/init.d/tippro $T/rootfs/usr/libexec/rpcd/tippro
 python3 - "$ROOT" "$T" <<'PYEOF'
 import gzip, io, sys, tarfile
 root, t = sys.argv[1], sys.argv[2]
-ipk = open(f"{root}/dist/luci-app-tippro_1.1.7-r1_all.ipk","rb").read()
+ipk = open(f"{root}/dist/luci-app-tippro_1.1.8-r1_all.ipk","rb").read()
 outer = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk)))
 ctl = outer.extractfile("./control.tar.gz").read()
 inner = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ctl)))
@@ -258,7 +278,7 @@ python3 $ROOT/build-packages.py >/dev/null
 python3 - "$ROOT" <<'PYEOF'
 import gzip, io, sys, tarfile
 root = sys.argv[1]
-ipk = open(f"{root}/dist/luci-app-tippro_1.1.7-r1_all.ipk","rb").read()
+ipk = open(f"{root}/dist/luci-app-tippro_1.1.8-r1_all.ipk","rb").read()
 outer = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk)))
 data = tarfile.open(fileobj=io.BytesIO(gzip.decompress(outer.extractfile("./data.tar.gz").read())))
 modes = {m.name: m.mode for m in data.getmembers()}
@@ -288,5 +308,38 @@ has "گزارش اقدام کاربر و نقطه گیر دارد" "$DIAG" 'no_v
 has "گزارش تعداد و پروتکل کانفیگ دارد" "$DIAG" 'protocols:'
 case "$DIAG" in *SECRETTOKEN123*|*SECRETPASS*) FAIL=$((FAIL+1)); echo "❌ راز در گزارش تشخیصی نشت کرد";; *) PASS=$((PASS+1)); echo "✅ هیچ رازی در گزارش تشخیصی نیست";; esac
 ok "گزارش تشخیصی JSON سالم" "$(printf '%s' "$DIAG" | python3 -c 'import json,sys; r=json.load(sys.stdin)["report"]; print("kernel:" in r and "recent log" in r)')" "True"
+# --- 1.1.8: core verification, client proxy config, no hangs ---
+rm -f "$MOCKCORE"
+has "اتصال بدون Core صادقانه خطا می‌دهد" "$(call connect '{"id":"","mode":"fastest"}')" 'core_not_running'
+touch "$MOCKCORE"
+has "اتصال با Core سالم" "$(call connect '{"id":"","mode":"fastest"}')" '"ok":true'
+for kv in 'passwall2.@global[0].enabled=1' 'passwall2.@global[0].client_proxy=1' \
+  'passwall2.@global[0].localhost_proxy=1' 'passwall2.@global[0].acl_enable=0' \
+  'passwall2.@global[0].socks_enabled=1' 'passwall2.@global[0].node=rulenode' \
+  'passwall2.rulenode.Iran=_direct' 'passwall2.Iran.domain_list=geosite:ir' \
+  'passwall2.Iran.ip_list=geoip:ir' 'passwall2.@global_forwarding[0].tcp_redir_ports=1:65535' \
+  'passwall2.@global_forwarding[0].udp_proxy_drop_ports=443' \
+  'passwall2.@global_forwarding[0].ipv6_tproxy=1' 'passwall2.@global_delay[0].start_delay=5'; do
+  has "تنظیم PassWall2: $kv" "$(grep -F "$kv" $MOCKDB)" "$kv"
+done
+has "default_node همان نود انتخابی است" "$(grep 'passwall2.rulenode.default_node=' $MOCKDB)" 'node'
+# status honest when core dead + fast even if wget hangs
+echo connected > "$TIPPRO_STATE"; rm -f "$MOCKCORE" "$TIPPRO_EXITIP_CACHE"
+has "وضعیت با Core مرده متصل جعلی نیست" "$(call status '{}')" '"state":"connecting"'
+has "وضعیت core_running=0 گزارش می‌دهد" "$(call status '{}')" '"core_running":0'
+touch "$MOCKCORE"; echo connected > "$TIPPRO_STATE"
+t0=$(date +%s); TIPPRO_NO_IP= MOCKWGET_HANG=1 call status '{}' >/dev/null; t1=$(date +%s)
+ok "status با wget هنگ‌کرده سریع برمی‌گردد" "$([ $((t1-t0)) -lt 4 ] && echo 1)" "1"
+# diagnostic completes bounded + non-empty despite hanging wget
+t0=$(date +%s); DIAG2=$(TIPPRO_NO_IP= MOCKWGET_HANG=1 call diagnostic '{"actions":"x","frontend":"1.1.8-r1"}'); t1=$(date +%s)
+ok "گزارش با wget هنگ‌کرده در زمان محدود ساخته می‌شود" "$([ $((t1-t0)) -lt 12 ] && echo 1)" "1"
+has "گزارش وضعیت Core و enabled دارد" "$DIAG2" 'pw2_enabled=1'
+has "گزارش client_proxy دارد" "$DIAG2" 'client_proxy=1'
+# disconnect while connecting works; watchdog cannot resurrect it
+echo connecting > "$TIPPRO_STATE"
+has "قطع در حالت در حال اتصال" "$(call disconnect '{}')" 'disconnected'
+ok "enabled خاموش شد" "$($TIPPRO_UCI -q get 'passwall2.@global[0].enabled')" "0"
+TUNNEL_OK=1 TIPPRO_WATCHDOG_ONCE=1 sh $PKG/root/usr/share/tippro/watchdog.sh
+ok "watchdog بعد قطع وضعیت را زنده نمی‌کند" "$(cat $TIPPRO_STATE)" "disconnected"
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

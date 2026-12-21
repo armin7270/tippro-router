@@ -10,6 +10,8 @@ IRAN=${TIPPRO_IRAN:-/usr/share/tippro/iran-update.sh}
 DEVICE_ACTION=${TIPPRO_DEVICE_ACTION:-/usr/share/tippro/device-action.sh}
 LEASES=${TIPPRO_LEASES:-/tmp/dhcp.leases}
 LOGFILE=${TIPPRO_LOG:-/tmp/tippro.log}
+APPLY=${TIPPRO_APPLY:-/usr/share/tippro/apply.sh}
+EXITIP_CACHE=${TIPPRO_EXITIP_CACHE:-/tmp/tippro.exitip}
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 # Every backend call leaves a line in the live log; an empty log was
@@ -18,11 +20,38 @@ tlog() { echo "$(date '+%F %T') tippro $*" >> "$LOGFILE" 2>/dev/null; }
 
 has_passwall2() { [ -x "$PW_INIT" ] || [ -f /etc/config/passwall2 ] || [ -n "$TIPPRO_PW_PRESENT" ]; }
 has_xray() { command -v xray >/dev/null 2>&1 || [ -x /usr/bin/xray ]; }
+# Hard timeout wrapper: BusyBox wget -T does NOT bound DNS lookup;
+# with a broken tunnel getaddrinfo hung for minutes, which froze
+# status polls and made the diagnostic window come up empty.
+run_timeout() {
+	local secs=$1; shift
+	if command -v timeout >/dev/null 2>&1; then timeout -s KILL "$secs" "$@"
+	else "$@" & local pid=$!; ( sleep "$secs"; kill -9 $pid 2>/dev/null ) & local wp=$!; wait $pid; local rc=$?; kill $wp 2>/dev/null; return $rc; fi
+}
+core_running() {
+	pidof xray >/dev/null 2>&1 || pidof sing-box >/dev/null 2>&1
+}
+# Exit IP is cached and refreshed in the background at most once a
+# minute; status must answer instantly even when the tunnel is dead.
+exit_ip_cached() {
+	local state=$1 now mt ip
+	[ -n "$TIPPRO_NO_IP" ] && return 0
+	case "$state" in connected|connecting) ;; *) return 0;; esac
+	now=$(date +%s); mt=0
+	[ -f "$EXITIP_CACHE" ] && mt=$(date -r "$EXITIP_CACHE" +%s 2>/dev/null || echo 0)
+	if [ $((now-mt)) -ge 60 ] && mkdir /tmp/tippro.exitip.lock 2>/dev/null; then
+		( ip=$(run_timeout 5 wget -q -T 3 -O - http://api.ipify.org 2>/dev/null)
+		  case "$ip" in *[!0-9.]*) ip="";; esac
+		  [ -n "$ip" ] && printf '%s' "$ip" > "$EXITIP_CACHE" || touch "$EXITIP_CACHE"
+		  rmdir /tmp/tippro.exitip.lock 2>/dev/null ) >/dev/null 2>&1 &
+	fi
+	cat "$EXITIP_CACHE" 2>/dev/null
+}
 
 ping_host() {
 	# $1 host $2 port -> prints ms or empty
 	local host="$1" out
-	out=$(ping -c 1 -W 2 "$host" 2>/dev/null | sed -n 's/.*time[=<]\([0-9.]*\) ms.*/\1/p' | head -1)
+	out=$(run_timeout 4 ping -c 1 -W 2 "$host" 2>/dev/null | sed -n 's/.*time[=<]\([0-9.]*\) ms.*/\1/p' | head -1)
 	[ -n "$out" ] && printf '%.0f' "$out"
 }
 
@@ -59,14 +88,22 @@ call)
 		state=$(cat "$STATE" 2>/dev/null || echo disconnected)
 		pw=0; has_passwall2 && pw=1
 		xr=0; has_xray && xr=1
-		ip=""; [ -n "$TIPPRO_NO_IP" ] || ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
+		core=0; core_running && core=1
+		pw_enabled=$("$UCI" -q get 'passwall2.@global[0].enabled')
+		# Never claim connected/connecting when PassWall2 is off or
+		# its core is not actually running (real-router screenshot:
+		# panel said connected, PassWall2 Core: NOT RUNNING).
+		if [ "$state" != disconnected ] && { [ "$pw_enabled" != 1 ] || [ "$core" != 1 ]; }; then
+			[ -n "$TIPPRO_NO_CORE_CHECK" ] || state=connecting
+		fi
+		ip=$(exit_ip_cached "$state")
 		upd_cache=${TIPPRO_UPDATE_CACHE:-/tmp/tippro-update.json}
 		upd_latest=$(sed -n 's/.*"latest":"\([^"]*\)".*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_avail=$(sed -n 's/.*"update_available":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_msg=$(sed -n 's/.*"message_fa":"\([^"]*\)".*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_at=$(sed -n 's/.*"checked_at":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
-		printf '{"state":"%s","passwall2":%s,"xray":%s,"exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"update_message":"%s","update_checked_at":"%s","language":"%s","theme":"%s"}\n' \
-			"$state" "$pw" "$xr" "$(json_escape "$ip")" \
+		printf '{"state":"%s","passwall2":%s,"xray":%s,"core_running":%s,"pw_enabled":"%s","exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"update_message":"%s","update_checked_at":"%s","language":"%s","theme":"%s"}\n' \
+			"$state" "$pw" "$xr" "$core" "$pw_enabled" "$(json_escape "$ip")" \
 			"$("$UCI" -q get tippro.main.mode)" "$("$UCI" -q get tippro.main.selected)" \
 			"$("$UCI" -q get tippro.main.autostart)" "$("$UCI" -q get tippro.main.watchdog)" \
 			"$("$UCI" -q get tippro.main.iran_direct)" "$(cat "${TIPPRO_IRAN_AT:-/usr/share/tippro/iran-updated.at}" 2>/dev/null)" \
@@ -115,19 +152,21 @@ call)
 			pw_id=$("$UCI" -q get "tippro.$id.pw_id")
 		fi
 		if [ -z "$pw_id" ]; then printf '{"ok":false,"error":"node_missing"}\n'; exit 0; fi
-		"$UCI" -q set "passwall2.@global[0].enabled=1"
-		"$UCI" -q set "passwall2.@global[0].node=$pw_id"
-		"$UCI" -q set "passwall2.@global[0].tcp_node=$pw_id"
-		"$UCI" -q set "passwall2.@global[0].udp_node=$pw_id"
-		"$UCI" -q commit passwall2
-		"$PW_INIT" restart >/dev/null 2>&1
 		echo connecting > "$STATE"
-		printf '{"ok":true,"state":"connecting"}\n'
+		if "$APPLY" "$pw_id"; then
+			tlog "connect ok node=$pw_id core verified"
+			printf '{"ok":true,"state":"connecting"}\n'
+		else
+			tlog "connect FAILED core_not_running node=$pw_id"
+			printf '{"ok":false,"error":"core_not_running","state":"connecting"}\n'
+		fi
 		;;
 	disconnect)
 		"$UCI" -q set "passwall2.@global[0].enabled=0"; "$UCI" -q commit passwall2
 		[ -x "$PW_INIT" ] && "$PW_INIT" stop >/dev/null 2>&1
 		echo disconnected > "$STATE"
+		rm -f "$EXITIP_CACHE"
+		tlog "disconnect done"
 		printf '{"ok":true,"state":"disconnected"}\n'
 		;;
 	config_add)
@@ -224,18 +263,18 @@ call)
 		mask() { sed -E 's#(://)[^/@[:space:]]+@#\1***@#g; s#((password|passwd|token|secret|uuid|pbk|sid)=)[^&[:space:]]+#\1***#g; s#(subscription_url[= ])[^[:space:]]+#\1***#g'; }
 		model=$(cat /tmp/sysinfo/model 2>/dev/null || cat /proc/device-tree/model 2>/dev/null | tr -d '\0')
 		fw=$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release 2>/dev/null)
-		pwv=$(opkg status luci-app-passwall2 2>/dev/null | sed -n 's/^Version: //p' | head -1)
+		pwv=$(run_timeout 5 opkg status luci-app-passwall2 2>/dev/null | sed -n 's/^Version: //p' | head -1)
 		[ -n "$pwv" ] || pwv=$(apk info -v luci-app-passwall2 2>/dev/null | head -1)
-		xrv=$(xray version 2>/dev/null | head -1)
-		sbv=$(sing-box version 2>/dev/null | head -1)
+		xrv=$(run_timeout 3 xray version 2>/dev/null | head -1)
+		sbv=$(run_timeout 3 sing-box version 2>/dev/null | head -1)
 		wan_ip=""; gw=""
 		if command -v ubus >/dev/null 2>&1; then
-			wan_json=$(ubus call network.interface.wan status 2>/dev/null)
+			wan_json=$(run_timeout 3 ubus call network.interface.wan status 2>/dev/null)
 			wan_ip=$(printf '%s' "$wan_json" | sed -n 's/.*"address": *"\([0-9.]*\)".*/\1/p' | head -1)
 			gw=$(printf '%s' "$wan_json" | sed -n 's/.*"nexthop": *"\([0-9.]*\)".*/\1/p' | head -1)
 		fi
 		[ -n "$gw" ] || gw=$(ip route 2>/dev/null | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -1)
-		exit_ip=""; [ -n "$TIPPRO_NO_IP" ] || exit_ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
+		exit_ip=""; [ -n "$TIPPRO_NO_IP" ] || exit_ip=$(run_timeout 5 wget -q -T 3 -O - http://api.ipify.org 2>/dev/null)
 		ping_gw=""; [ -n "$gw" ] && ping_gw=$(ping_host "$gw")
 		ping_net=""; [ -n "$TIPPRO_NO_IP" ] || ping_net=$(ping_host 1.1.1.1)
 		ncfg=$("$UCI" -q show tippro 2>/dev/null | grep -c '=config$')
@@ -261,6 +300,9 @@ passwall2_version: ${pwv:-not found}
 xray_version: ${xrv:-not found}
 singbox_version: ${sbv:-not found}
 state: $(cat "$STATE" 2>/dev/null || echo disconnected)
+pw2_enabled=$("$UCI" -q get 'passwall2.@global[0].enabled') pw2_node=$("$UCI" -q get 'passwall2.@global[0].node') client_proxy=$("$UCI" -q get 'passwall2.@global[0].client_proxy') localhost_proxy=$("$UCI" -q get 'passwall2.@global[0].localhost_proxy') acl_enable=$("$UCI" -q get 'passwall2.@global[0].acl_enable') socks_enabled=$("$UCI" -q get 'passwall2.@global[0].socks_enabled')
+pw2_forwarding: tcp_redir=$("$UCI" -q get 'passwall2.@global_forwarding[0].tcp_redir_ports') udp_redir=$("$UCI" -q get 'passwall2.@global_forwarding[0].udp_redir_ports') tcp_way=$("$UCI" -q get 'passwall2.@global_forwarding[0].tcp_proxy_way') ipv6_tproxy=$("$UCI" -q get 'passwall2.@global_forwarding[0].ipv6_tproxy') start_delay=$("$UCI" -q get 'passwall2.@global_delay[0].start_delay')
+core_process: xray_pid=$(pidof xray 2>/dev/null) singbox_pid=$(pidof sing-box 2>/dev/null) socks1070=$( (ss -lnt 2>/dev/null || netstat -lnt 2>/dev/null) | grep -c ':1070 ' )
 --- settings (secrets masked) ---
 mode=$("$UCI" -q get tippro.main.mode) selected=$("$UCI" -q get tippro.main.selected) view=$("$UCI" -q get tippro.main.view)
 language=$("$UCI" -q get tippro.main.language) theme=$("$UCI" -q get tippro.main.theme)
@@ -291,8 +333,8 @@ EOF
 		printf '{"connections":%s}\n' "${n:-0}"
 		;;
 	leaktest)
-		ip=""; [ -n "$TIPPRO_NO_IP" ] || ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
-		dns=$(nslookup whoami.akamai.net 2>/dev/null | sed -n 's/^Address: //p' | tail -1)
+		ip=""; [ -n "$TIPPRO_NO_IP" ] || ip=$(run_timeout 5 wget -q -T 3 -O - http://api.ipify.org 2>/dev/null)
+		dns=$(run_timeout 5 nslookup whoami.akamai.net 2>/dev/null | sed -n 's/^Address: //p' | tail -1)
 		printf '{"exit_ip":"%s","dns":"%s"}\n' "$(json_escape "$ip")" "$(json_escape "$dns")"
 		;;
 	*) printf '{"ok":false,"error":"unknown_method"}\n' ;;

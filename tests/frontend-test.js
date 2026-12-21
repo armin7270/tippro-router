@@ -84,6 +84,11 @@ const v = factory(view, rpc, ui);
   root.findAll(e => (e.className || '').startsWith('disc'))[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('اتصال با دیسک', calls.some(c => c[0] === 'connect'));
+  // 1.1.8: disc while connecting must disconnect, not re-connect
+  const disc2 = root.findAll(e => (e.className || '').startsWith('disc'))[0];
+  ok('دیسک در حال اتصال برچسب قطع دارد', disc2.textContent === 'قطع اتصال');
+  disc2.click(); await new Promise(r => setTimeout(r, 10));
+  ok('قطع اتصال در حالت connecting', calls.some(c => c[0] === 'disconnect'));
   // configs tab
   root.byText('کانفیگ‌ها')[0].click();
   ok('لیست کانفیگ‌ها', root.textContent.includes('at-test') && root.textContent.includes('vl-test'));

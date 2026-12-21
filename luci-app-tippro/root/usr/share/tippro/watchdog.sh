@@ -28,10 +28,15 @@ while :; do
 		[ -n "$TIPPRO_WATCHDOG_ONCE" ] && exit 0
 		sleep 30; continue
 	fi
-	if probe; then
-		[ "$fails" -gt 0 ] && log "tunnel recovered after $fails failed probes"
-		fails=0; backoff=5; echo connected > "$STATE"
+	if probe && { pidof xray >/dev/null 2>&1 || pidof sing-box >/dev/null 2>&1 || [ -n "$TIPPRO_NO_CORE_CHECK" ]; }; then
+		# Re-check after the probe: user may have pressed disconnect
+		# while probing; never resurrect a disconnected state.
+		if want_connected; then
+			[ "$fails" -gt 0 ] && log "tunnel recovered after $fails failed probes"
+			fails=0; backoff=5; echo connected > "$STATE"
+		fi
 	else
+		want_connected || { [ -n "$TIPPRO_WATCHDOG_ONCE" ] && exit 0; sleep 30; continue; }
 		fails=$((fails+1)); echo connecting > "$STATE"
 		log "probe failed ($fails), backoff ${backoff}s"
 		if [ "$fails" -ge 2 ] && [ -x "$PW_INIT" ]; then
