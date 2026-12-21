@@ -5,7 +5,7 @@ import io, os, tarfile, gzip, hashlib
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.1.4-r1"
+VERSION = "1.1.5-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
@@ -64,8 +64,11 @@ depend = rpcd
 """.encode()
 # NOTE: postinst must not invoke /etc/init.d/* (rc.common/procd.sh):
 # on Kwrt that printed "procd.sh: shift: shift count out of range"
-# during Configuring. Enable via rc.d symlinks only; rpcd picks up
-# the new acl/menu on its own, LuCI cache is cleared below.
+# during Configuring. BUT rpcd loads /usr/libexec/rpcd/* plugins and
+# acl.d ONLY at startup or on SIGHUP -- without signalling it, the
+# panel renders (menu.d is read dynamically) while every ubus call
+# fails: dead buttons, no import, empty log. Standard luci.mk
+# postinst does exactly this killall -HUP rpcd. That was the bug.
 post_install = b"""#!/bin/sh
 # TIPPRO_ROOT is empty on the router; tests point it at a fake rootfs.
 R=${TIPPRO_ROOT:-}
@@ -74,6 +77,9 @@ mkdir -p $R/etc/rc.d
 ln -sf ../init.d/tippro $R/etc/rc.d/S99tippro
 ln -sf ../init.d/tippro $R/etc/rc.d/K10tippro
 rm -f /tmp/luci-indexcache*
+# Register the ubus object + ACL with the running rpcd right now.
+killall -HUP rpcd 2>/dev/null
+echo "$(date '+%F %T') tippro postinst: rpcd HUP sent" >> /tmp/tippro.log 2>/dev/null
 # Auto-update defaults ON. An existing config (conffile) keeps the
 # user's toggle; only a missing option is filled in. Plain uci here
 # is safe -- the Kwrt shift error came from invoking init.d scripts.

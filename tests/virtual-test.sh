@@ -73,7 +73,7 @@ export TIPPRO_UPDATE=$PKG/root/usr/share/tippro/update.sh
 export TIPPRO_IRAN=$PKG/root/usr/share/tippro/iran-update.sh
 export TIPPRO_DEVICE_ACTION=$PKG/root/usr/share/tippro/device-action.sh
 export TIPPRO_PW_PRESENT=1 TIPPRO_NO_IP=1 TIPPRO_IRAN_OUT=$T/iran.txt TIPPRO_VERSION_FILE=$T/version
- echo 1.1.4-r1 > $T/version; printf 'a.ir
+ echo 1.1.5-r1 > $T/version; printf 'a.ir
 ' > $T/iran.txt
  export PATH=$T/bin:$PATH
 touch "$MOCKDB" "$MOCKLOG" "$MOCKNFT" "$TIPPRO_SUBSCRIBE_LUA"
@@ -140,7 +140,7 @@ has "به‌روزرسانی فهرست ایران" "$(TIPPRO_IRAN_OUT=$T/iran.t
 
 # updater check (mock GitHub)
 printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
-echo '1.1.4-r1' > $T/version
+echo '1.1.5-r1' > $T/version
 has "بررسی آپدیت درون پنل" "$(TIPPRO_VERSION_FILE=$T/version TIPPRO_UPDATE_CACHE=$T/upd.json sh $TIPPRO_UPDATE check)" '"update_available":1'
 
 
@@ -157,7 +157,7 @@ chmod +x "$T/bin/opkg"
 export TIPPRO_OPKG=$T/bin/opkg TIPPRO_APK=/nonexistent-apk TIPPRO_UPDATE_CACHE=$T/upd.json
 printf 'fake-ipk-bytes' > "$MOCKFETCH"
 printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
-echo '1.1.4-r1' > $T/version; : > "$MOCKLOG"
+echo '1.1.5-r1' > $T/version; : > "$MOCKLOG"
 has "آپدیت خودکار نسخه تازه‌تر نصب می‌کند" "$(sh $TIPPRO_UPDATE auto)" '"installed":true'
 ok "نسخه نصب‌شده واقعاً عوض شد" "$(cat $T/version)" "9.9.9-r1"
 has "نتیجه فارسی در کش پنل" "$(cat $T/upd.json)" 'خودکار به نسخه 9.9.9-r1'
@@ -167,26 +167,26 @@ has "نتیجه در لاگ" "$(cat $TIPPRO_LOG)" 'installed 9.9.9-r1'
 has "نسخه برابر نصب دوباره نمی‌شود" "$(sh $TIPPRO_UPDATE auto)" '"result":"up_to_date"'
 ok "opkg صدا زده نشد" "$(grep -c opkg $MOCKLOG)" "0"
 # network failure: Persian error in cache + log, non-zero exit
-echo '1.1.4-r1' > $T/version
+echo '1.1.5-r1' > $T/version
 out=$(MOCKGH=/nonexistent sh $TIPPRO_UPDATE auto); rc=$?
 has "خطای شبکه پیام فارسی دارد" "$out" 'بررسی آپدیت ناموفق بود'
 ok "خطای شبکه کد خروج غیرصفر" "$([ $rc -ne 0 ] && echo 1)" "1"
 # background loop: toggle on installs by itself, toggle off is a no-op
 printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
-echo '1.1.4-r1' > $T/version; $TIPPRO_UCI -q set tippro.main.update_auto=1
+echo '1.1.5-r1' > $T/version; $TIPPRO_UCI -q set tippro.main.update_auto=1
 TIPPRO_UPDATE_LOOP_ONCE=1 TIPPRO_UPDATE_LOOP_LOCK=$T/loop.lock sh $PKG/root/usr/share/tippro/update-loop.sh >/dev/null 2>&1
 ok "حلقه پس‌زمینه با کلید روشن خودش نصب کرد" "$(cat $T/version)" "9.9.9-r1"
-echo '1.1.4-r1' > $T/version; $TIPPRO_UCI -q set tippro.main.update_auto=0
+echo '1.1.5-r1' > $T/version; $TIPPRO_UCI -q set tippro.main.update_auto=0
 TIPPRO_UPDATE_LOOP_ONCE=1 TIPPRO_UPDATE_LOOP_LOCK=$T/loop2.lock sh $PKG/root/usr/share/tippro/update-loop.sh >/dev/null 2>&1
-ok "حلقه با کلید خاموش کاری نمی‌کند" "$(cat $T/version)" "1.1.4-r1"
+ok "حلقه با کلید خاموش کاری نمی‌کند" "$(cat $T/version)" "1.1.5-r1"
 $TIPPRO_UCI -q set tippro.main.update_auto=1
 # panel status exposes the auto-update result message
 has "وضعیت پنل نتیجه آپدیت را نشان می‌دهد" "$(call status '{}')" 'update_message'
 # upgrade path from installed 1.1.3: its one-click install reaches 1.1.4
-printf '{"tag_name":"v1.1.4-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v1.1.4-r1/luci-app-tippro_1.1.4-r1_all.ipk"}]}' > "$MOCKGH"
+printf '{"tag_name":"v1.1.5-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v1.1.5-r1/luci-app-tippro_1.1.5-r1_all.ipk"}]}' > "$MOCKGH"
 echo '1.1.3-r1' > $T/version
 has "مسیر آپدیت از 1.1.3 نصب‌شده" "$(sh $ROOT/tests/fixtures/update-1.1.3.sh install)" '"installed":true'
-ok "از 1.1.3 به 1.1.4 رسید" "$(cat $T/version)" "1.1.4-r1"
+ok "از 1.1.3 به 1.1.4 رسید" "$(cat $T/version)" "1.1.5-r1"
 # postinst: defaults auto-update ON and starts the loop immediately
 python3 $ROOT/build-packages.py >/dev/null
 mkdir -p $T/rootfs/usr/share/tippro $T/rootfs/etc/init.d $T/rootfs/usr/libexec/rpcd
@@ -195,7 +195,7 @@ touch $T/rootfs/etc/init.d/tippro $T/rootfs/usr/libexec/rpcd/tippro
 python3 - "$ROOT" "$T" <<'PYEOF'
 import gzip, io, sys, tarfile
 root, t = sys.argv[1], sys.argv[2]
-ipk = open(f"{root}/dist/luci-app-tippro_1.1.4-r1_all.ipk","rb").read()
+ipk = open(f"{root}/dist/luci-app-tippro_1.1.5-r1_all.ipk","rb").read()
 outer = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk)))
 ctl = outer.extractfile("./control.tar.gz").read()
 inner = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ctl)))
@@ -228,6 +228,49 @@ start_service
 service_triggers
 EOF
 has "procd سه instance نام‌دار" "$(sh $T/procd-sim.sh $PKG/root/etc/init.d/tippro)" 'instance watchdog'
+
+
+# --- 1.1.5: real-router regression (rpcd registration / ACL / log / selftest) ---
+has "خودآزمایی روی روتر" "$(call selftest '{}')" 'تست واردات لینک anytls'
+ok "خودآزمایی JSON سالم" "$(call selftest '{}' | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["items"]))')" "11"
+: > "$TIPPRO_LOG"; call status '{}' >/dev/null
+has "هر فراخوانی بک‌اند لاگ می‌اندازد" "$(cat $TIPPRO_LOG)" 'call status'
+has "لاگ از مسیر ubus خوانده می‌شود" "$(call log '{}')" 'call status'
+has "واردات لینک از مسیر ubus" "$(call config_add '{"link":"anytls://pw@ubus.example.com:37200?sni=cloudflare.com#ubus"}')" '"ok":true'
+has "واردات در لاگ ثبت شد" "$(cat $TIPPRO_LOG)" 'import ok'
+# ACL must cover every method the frontend calls (missing = dead button)
+python3 - "$ROOT" <<'PYEOF'
+import json, re, sys
+root = sys.argv[1]
+acl = json.load(open(f"{root}/luci-app-tippro/root/usr/share/rpcd/acl.d/luci-app-tippro.json"))["luci-app-tippro"]
+allowed = set(acl["read"]["ubus"]["tippro"]) | set(acl["write"]["ubus"]["tippro"])
+js = open(f"{root}/luci-app-tippro/htdocs/luci-static/resources/view/tippro/main.js").read()
+called = set(re.findall(r"call\('([a-z_]+)'", js)) | {"status"}
+missing = called - allowed
+assert not missing, f"ACL missing: {missing}"
+menu = json.load(open(f"{root}/luci-app-tippro/root/usr/share/luci/menu.d/luci-app-tippro.json"))
+assert menu["admin/services/tippro"]["depends"]["acl"] == ["luci-app-tippro"]
+print("acl-ok", sorted(called))
+PYEOF
+ok "ACL همه متدهای فرانت را پوشش می‌دهد" "$?" "0"
+# ipk as shipped: exec bits, jsQR bundled, postinst signals rpcd
+python3 $ROOT/build-packages.py >/dev/null
+python3 - "$ROOT" <<'PYEOF'
+import gzip, io, sys, tarfile
+root = sys.argv[1]
+ipk = open(f"{root}/dist/luci-app-tippro_1.1.5-r1_all.ipk","rb").read()
+outer = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk)))
+data = tarfile.open(fileobj=io.BytesIO(gzip.decompress(outer.extractfile("./data.tar.gz").read())))
+modes = {m.name: m.mode for m in data.getmembers()}
+for f in ["./usr/libexec/rpcd/tippro","./etc/init.d/tippro","./usr/share/tippro/import.sh"]:
+    assert modes[f] & 0o111, f"not executable in ipk: {f}"
+assert "./www/luci-static/resources/tippro/jsqr.js" in modes, "jsQR not bundled"
+ctl = tarfile.open(fileobj=io.BytesIO(gzip.decompress(outer.extractfile("./control.tar.gz").read())))
+postinst = ctl.extractfile("./postinst").read().decode()
+assert "killall -HUP rpcd" in postinst, "postinst does not register rpcd object"
+print("ipk-ok")
+PYEOF
+ok "ipk: بیت اجرایی + jsQR + سیگنال rpcd در postinst" "$?" "0"
 
 echo "---- PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

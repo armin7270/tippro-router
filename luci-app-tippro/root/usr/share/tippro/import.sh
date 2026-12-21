@@ -16,7 +16,8 @@ SUB_LUA=${TIPPRO_SUBSCRIBE_LUA:-/usr/share/passwall2/subscribe.lua}
 GROUP=${TIPPRO_GROUP:-TipPro}
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-fail() { printf '{"ok":false,"error":"%s","detail":"%s"}\n' "$1" "$(json_escape "$2")"; exit 0; }
+tlog() { echo "$(date '+%F %T') tippro import $*" >> "${TIPPRO_LOG:-/tmp/tippro.log}" 2>/dev/null; }
+fail() { tlog "FAILED $1 $2"; printf '{"ok":false,"error":"%s","detail":"%s"}\n' "$1" "$(json_escape "$2")"; exit 0; }
 
 urldecode() {
 	# %XX -> byte, + -> space (POSIX sh, no printf \x dependency)
@@ -220,5 +221,6 @@ IFS=$oldIFS
 $UCI -q commit tippro
 
 total=$($UCI -q show tippro 2>/dev/null | grep -c '=config$')
+tlog "ok imported=$imported passwall2_nodes=${pw_count:-0} total=$total unsupported=$unsupported warning=$pw_error"
 printf '{"ok":true,"imported":%s,"passwall2_nodes":%s,"total":%s,"unsupported":"%s","warning":"%s"}\n' \
 	"$imported" "${pw_count:-0}" "$total" "$(json_escape "$unsupported")" "$pw_error"

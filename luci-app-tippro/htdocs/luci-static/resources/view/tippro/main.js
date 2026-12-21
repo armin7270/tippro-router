@@ -6,7 +6,12 @@
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 function call(method, params) {
-	return rpc.declare({ object: 'tippro', method: method, params: params ? Object.keys(params) : [], expect: {} }).apply(null, params ? Object.values(params) : []);
+	return rpc.declare({ object: 'tippro', method: method, params: params ? Object.keys(params) : [], expect: {} })
+		.apply(null, params ? Object.values(params) : [])
+		.catch(function(e) {
+			ui.addNotification(null, E('p', {}, ['خطای بک‌اند پنل (' + method + '): ' + (e && e.message ? e.message : e) + ' — روتر را یک بار ری‌بوت کن.']));
+			throw e;
+		});
 }
 
 var I18N = {
@@ -30,7 +35,7 @@ var I18N = {
 		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
 		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
 		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
-		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
+		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', selftest:'خودآزمایی پنل', backendDead:'بک‌اند پنل روی روتر پاسخ نمی‌دهد. روتر را یک بار ری‌بوت کن و دوباره این صفحه را باز کن؛ اگر باز هم همین بود از همین صفحه عکس بفرست.', retry:'تلاش دوباره', pasteHint:'کادر انتخاب شد؛ حالا Ctrl+V را بزن تا لینک بچسبد، بعد ذخیره را بزن.', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
 	en: { dir:'ltr', connect:'Connect', disconnect:'Disconnect', connecting:'Connecting…', connected:'Connected', disconnected:'Disconnected',
 		auto:'Auto connect', manual:'Manual', fastest:'Fastest', gaming:'Gaming', balance:'Balance',
 		configs:'Configs', devices:'Devices', settings:'Settings', log:'Live log', search:'Search…',
@@ -51,7 +56,7 @@ var I18N = {
 		updateFailed:'Update check failed; check the router internet.',
 		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
 		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
-		qrFail:'QR could not be read; paste the link text manually.', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
+		qrFail:'QR could not be read; paste the link text manually.', selftest:'Panel self-test', backendDead:'Panel backend is not responding on the router. Reboot the router once and reopen this page.', retry:'Retry', pasteHint:'Field focused; press Ctrl+V to paste, then Save.', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
 };
 
 var CSS = `
@@ -91,7 +96,9 @@ background:radial-gradient(circle at 35% 30%,#7FC4FF,#2F7FE0 55%,#174A9E);box-sh
 `;
 
 return view.extend({
-	load: function() { return Promise.all([callTippro(), call('configs')]); },
+	load: function() {
+		return Promise.all([callTippro(), call('configs')]).catch(function() { return [{ backend_dead: true }, { configs: [] }]; });
+	},
 	render: function(data) {
 		var status = data[0] || {}, configs = (data[1] && data[1].configs) || [];
 		var lang = localStorage.getItem('tippro-lang') || status.language || 'fa';
@@ -186,6 +193,41 @@ return view.extend({
 			return wrap;
 		}
 
+		var jsqrReady = null;
+		function loadJsQr() {
+			if (window.jsQR) return Promise.resolve(window.jsQR);
+			if (!jsqrReady) jsqrReady = new Promise(function(resolve, reject) {
+				var sc = document.createElement('script');
+				sc.src = '/luci-static/resources/tippro/jsqr.js';
+				sc.onload = function(){ resolve(window.jsQR); };
+				sc.onerror = reject;
+				document.head.appendChild(sc);
+			});
+			return jsqrReady;
+		}
+		function decodeQrImage(f) {
+			// Try native BarcodeDetector first, then bundled jsQR on canvas
+			// pixels (desktop browsers on HTTP have no BarcodeDetector).
+			var native = ('BarcodeDetector' in window)
+				? createImageBitmap(f).then(function(bmp){ return new BarcodeDetector({ formats: ['qr_code'] }).detect(bmp); })
+					.then(function(c){ return c && c.length ? c[0].rawValue : null; }).catch(function(){ return null; })
+				: Promise.resolve(null);
+			return native.then(function(text) {
+				if (text) return text;
+				return Promise.all([loadJsQr(), createImageBitmap(f)]).then(function(r) {
+					var jsQR = r[0], bmp = r[1];
+					var scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+					var cv = document.createElement('canvas');
+					cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+					var ctx = cv.getContext('2d');
+					ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+					var img = ctx.getImageData(0, 0, cv.width, cv.height);
+					var code = jsQR(img.data, img.width, img.height);
+					return code ? code.data : null;
+				});
+			});
+		}
+
 		function addSheet() {
 			var sub = E('input', { type: 'text', placeholder: t().subLink });
 			var cfg = E('textarea', { placeholder: t().configLink + ' / ' + t().qr, rows: 3, style: 'width:100%' });
@@ -193,24 +235,30 @@ return view.extend({
 			file.addEventListener('change', function() {
 				var f = file.files[0]; if (!f) return;
 				if (/^image\//.test(f.type)) {
-					if (!('BarcodeDetector' in window)) { ui.addNotification(null, E('p', {}, [t().qrFail])); return; }
-					createImageBitmap(f).then(function(bmp) {
-						return new BarcodeDetector({ formats: ['qr_code'] }).detect(bmp);
-					}).then(function(codes) {
-						if (codes && codes.length) cfg.value = codes[0].rawValue;
+					decodeQrImage(f).then(function(text) {
+						if (text) { cfg.value = text; }
 						else ui.addNotification(null, E('p', {}, [t().qrFail]));
 					}).catch(function(){ ui.addNotification(null, E('p', {}, [t().qrFail])); });
 				} else {
 					f.text().then(function(txt){ cfg.value = txt.trim(); });
 				}
 			});
+			cfg.addEventListener('paste', function(){ setTimeout(function(){ cfg.value = cfg.value.trim(); }, 0); });
 			ui.showModal(t().addTitle, [
 				E('p', {}, [t().subLink]), sub,
 				E('p', {}, [t().manualEntry + ' / ' + t().qr]), cfg,
 				E('p', {}, [t().file]), file,
 				E('div', { 'class': 'right' }, [
 					E('button', { 'class': 'btn', click: ui.hideModal }, [t().close]),
-					E('button', { 'class': 'btn', click: function(){ if (!navigator.clipboard || !navigator.clipboard.readText) { ui.addNotification(null, E('p', {}, [t().pasteFail])); cfg.focus(); return; } navigator.clipboard.readText().then(function(x){ cfg.value=x; }).catch(function(){ ui.addNotification(null, E('p', {}, [t().pasteFail])); cfg.focus(); }); } }, [t().paste]),
+					E('button', { 'class': 'btn', click: function(){
+						cfg.focus(); cfg.select();
+						if (navigator.clipboard && navigator.clipboard.readText) {
+							navigator.clipboard.readText().then(function(x){ if (x) cfg.value = x; })
+								.catch(function(){ ui.addNotification(null, E('p', {}, [t().pasteHint])); });
+						} else if (!document.execCommand || !document.execCommand('paste')) {
+							ui.addNotification(null, E('p', {}, [t().pasteHint]));
+						}
+					} }, [t().paste]),
 					E('button', { 'class': 'btn cbi-button-action', click: function() {
 						var done = function(r) {
 							if (r && r.ok) {
@@ -293,6 +341,19 @@ return view.extend({
 					E('span', { 'class': 'muted' }, [t().lastUpdate + ': ' + (status.iran_updated ? new Date(status.iran_updated*1000).toLocaleString() : '—')]),
 					E('button', { 'class': 'ghost', click: function(){ call('iran_update').then(function(){ callTippro().then(function(s){ status=s; draw(); }); }); } }, [t().update])
 				]),
+				E('div', { 'class': 'row' }, [
+					E('span', {}, [E('b', {}, [t().selftest])]),
+					E('button', { 'class': 'act', click: function() {
+						call('selftest').then(function(r) {
+							ui.showModal(t().selftest + ' · ' + (r.version || ''), [
+								E('div', {}, (r.items || []).map(function(it) {
+									return E('p', {}, [(it.ok ? '✅ ' : '❌ ') + it.name + ' — ' + it.detail]);
+								})),
+								E('div', { 'class': 'right' }, [E('button', { 'class': 'btn', click: ui.hideModal }, [t().close])])
+							]);
+						});
+					} }, [t().selftest])
+				]),
 				row(t().updateAuto, t().updateAutoDesc, sw(status.update_auto !== '0', function(v){ status.update_auto=v?'1':'0'; setSetting('update_auto',status.update_auto).then(draw); })),
 				updateRow(),
 				E('div', { 'class': 'row' }, [
@@ -322,6 +383,14 @@ return view.extend({
 			});
 		}
 
+		if (status.backend_dead) {
+			body.innerHTML = '';
+			body.appendChild(E('div', { 'class': 'card warn' }, [
+				E('p', {}, [t().backendDead]),
+				E('button', { 'class': 'act', click: function(){ location.reload(); } }, [t().retry])
+			]));
+			return root;
+		}
 		draw();
 		return root;
 	},

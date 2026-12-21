@@ -12,6 +12,9 @@ LEASES=${TIPPRO_LEASES:-/tmp/dhcp.leases}
 LOGFILE=${TIPPRO_LOG:-/tmp/tippro.log}
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+# Every backend call leaves a line in the live log; an empty log was
+# one of the reported symptoms (nothing ever wrote to it).
+tlog() { echo "$(date '+%F %T') tippro $*" >> "$LOGFILE" 2>/dev/null; }
 
 has_passwall2() { [ -x "$PW_INIT" ] || [ -f /etc/config/passwall2 ] || [ -n "$TIPPRO_PW_PRESENT" ]; }
 has_xray() { command -v xray >/dev/null 2>&1 || [ -x /usr/bin/xray ]; }
@@ -45,11 +48,12 @@ list)
  "ping":{"id":"str"},"ping_all":{},"connect":{"id":"str","mode":"str"},
  "disconnect":{},"config_add":{"link":"str"},"config_delete":{"id":"str"},
  "subscription_update":{"url":"str"},"settings":{"key":"str","value":"str"},
- "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"update_check":{},"update_install":{}}
+ "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"selftest":{},"update_check":{},"update_install":{}}
 EOF
 	;;
 call)
 	read -r input
+	tlog "call $2"
 	case "$2" in
 	status)
 		state=$(cat "$STATE" 2>/dev/null || echo disconnected)
@@ -184,7 +188,30 @@ call)
 			"$(cat "${TIPPRO_IRAN_AT:-/usr/share/tippro/iran-updated.at}" 2>/dev/null)"
 		;;
 	log)
-		printf '{"log":"%s"}\n' "$(tail -n 200 "$LOGFILE" 2>/dev/null | awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"\\t"); print $0 "\\n"}')"
+		raw=$(tail -n 200 "$LOGFILE" 2>/dev/null)
+		[ -n "$raw" ] || raw=$(logread 2>/dev/null | grep -i 'tippro\|passwall' | tail -n 100)
+		[ -n "$raw" ] || raw="لاگی ثبت نشده؛ اگر دکمه‌ها کار نمی‌کنند روتر را یک بار ری‌بوت کن تا بک‌اند پنل ثبت شود."
+		printf '{"log":"%s"}\n' "$(printf '%s\n' "$raw" | awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"\\t"); print $0 "\\n"}')"
+		;;
+	selftest)
+		# On-router self test: every path the panel needs, Persian result.
+		items=""; add() { items="${items}{\"name\":\"$(json_escape "$1")\",\"ok\":$2,\"detail\":\"$(json_escape "$3")\"},"; }
+		[ -x /usr/libexec/rpcd/tippro ] && add "بک‌اند پنل (rpcd)" 1 "فایل اجرایی است" || add "بک‌اند پنل (rpcd)" 0 "فایل /usr/libexec/rpcd/tippro اجرایی نیست"
+		if command -v ubus >/dev/null 2>&1; then
+			ubus list tippro >/dev/null 2>&1 && add "ثبت آبجکت tippro در ubus" 1 "ثبت شده" || add "ثبت آبجکت tippro در ubus" 0 "ثبت نشده؛ روتر را ری‌بوت کن"
+		else add "ثبت آبجکت tippro در ubus" 1 "در محیط تست"; fi
+		[ -f /usr/share/rpcd/acl.d/luci-app-tippro.json ] && add "مجوز ACL پنل" 1 "موجود است" || add "مجوز ACL پنل" 0 "فایل ACL نیست"
+		has_passwall2 && add "PassWall2" 1 "نصب است" || add "PassWall2" 0 "نصب نیست"
+		has_xray && add "هسته Xray" 1 "نصب است" || add "هسته Xray" 0 "نصب نیست (برای anytls هسته sing-box لازم است)"
+		command -v sing-box >/dev/null 2>&1 && add "هسته sing-box" 1 "نصب است" || add "هسته sing-box" 0 "نصب نیست؛ کانفیگ anytls/hysteria2/tuic بدون آن وصل نمی‌شود"
+		{ command -v curl >/dev/null 2>&1 || command -v uclient-fetch >/dev/null 2>&1; } && add "دانلود اشتراک (TLS)" 1 "ابزار دانلود هست" || add "دانلود اشتراک (TLS)" 0 "curl/uclient-fetch نیست"
+		[ -x "$IMPORT" ] && add "واردکننده کانفیگ" 1 "اجرایی است" || add "واردکننده کانفیگ" 0 "import.sh اجرایی نیست"
+		probe=$("$IMPORT" parse 'anytls://pw@probe.example.com:443#probe' 2>/dev/null)
+		case "$probe" in *'"count":1'*) add "تست واردات لینک anytls" 1 "پارس شد";; *) add "تست واردات لینک anytls" 0 "پارس نشد: $probe";; esac
+		ncfg=$("$UCI" -q show tippro 2>/dev/null | grep -c '=config$')
+		add "کانفیگ‌های ذخیره‌شده" 1 "${ncfg:-0} کانفیگ"
+		touch "$LOGFILE" 2>/dev/null && add "لاگ زنده" 1 "قابل نوشتن است" || add "لاگ زنده" 0 "فایل لاگ قابل نوشتن نیست"
+		printf '{"items":[%s],"version":"%s"}\n' "$(printf '%s' "$items" | sed 's/,$//')" "$(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)"
 		;;
 	connections)
 		n=0

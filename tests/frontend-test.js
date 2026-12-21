@@ -16,6 +16,7 @@ class El {
   setAttribute(k, v) { this.attrs[k] = v; }
   addEventListener(ev, fn) { this.listeners[ev] = fn; }
   focus() {}
+  select() {}
   get textContent() {
     return this.kids.map(k => typeof k === 'string' ? k : (k.textContent || '')).join('');
   }
@@ -30,7 +31,7 @@ class El {
 }
 global.E = (tag, attrs, kids) => new El(tag, attrs, kids);
 global.localStorage = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = v; } };
-global.document = { createElement: t => new El(t) };
+global.document = { createElement: t => new El(t), execCommand: () => false, head: new El('head') };
 global.URL = { createObjectURL: () => 'blob:x', revokeObjectURL() {} };
 global.Blob = class {};
 global.navigator = {}; // no clipboard: HTTP case
@@ -52,7 +53,7 @@ const rpc = { declare: ({ method }) => function (...args) {
     devices: { devices: [{ mac: 'aa:bb', ip: '10.0.0.5', name: 'phone', blocked: '0', route: 'tunnel' }] },
     device_action: { ok: true }, log: { log: 'hello\\nworld' },
     leaktest: { exit_ip: '1.2.3.4', dns: '8.8.8.8' }, connections: { connections: 5 },
-    iran_update: { ok: true }, update_check: { ok: true, latest: '1.1.3-r1', update_available: 0 } };
+    iran_update: { ok: true }, selftest: { version: '1.1.5-r1', items: [{ name: 'بک‌اند', ok: 1, detail: 'ok' }] }, update_check: { ok: true, latest: '1.1.3-r1', update_available: 0 } };
   return Promise.resolve(data[method] || {});
 } };
 let modal = null; const notes = [];
