@@ -4,14 +4,22 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
+var TP_FRONTEND = '1.1.6-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 function call(method, params) {
-	return rpc.declare({ object: 'tippro', method: method, params: params ? Object.keys(params) : [], expect: {} })
-		.apply(null, params ? Object.values(params) : [])
-		.catch(function(e) {
-			ui.addNotification(null, E('p', {}, ['خطای بک‌اند پنل (' + method + '): ' + (e && e.message ? e.message : e) + ' — روتر را یک بار ری‌بوت کن.']));
-			throw e;
-		});
+	var p = rpc.declare({ object: 'tippro', method: method, params: params ? Object.keys(params) : [], expect: {} })
+		.apply(null, params ? Object.values(params) : []);
+	/* A hung backend must never look like a dead click: fail loudly. */
+	var timeout = new Promise(function(_, reject) {
+		setTimeout(function(){ reject(new Error('timeout')); }, 45000);
+	});
+	return Promise.race([p, timeout]).catch(function(e) {
+		var msg = (e && e.message === 'timeout')
+			? 'بک‌اند پنل در ۴۵ ثانیه جواب نداد (' + method + ')؛ اینترنت روتر یا PassWall2 را چک کن.'
+			: 'خطای بک‌اند پنل (' + method + '): ' + (e && e.message ? e.message : e) + ' — روتر را یک بار ری‌بوت کن.';
+		ui.addNotification(null, E('p', {}, [msg]));
+		throw e;
+	});
 }
 
 var I18N = {
@@ -122,6 +130,7 @@ return view.extend({
 			body.setAttribute('dir', t().dir);
 			var head = E('div', { 'class': 'card head' }, [
 				E('span', { 'class': 'word' }, ['TipsTop', E('b', {}, ['Network']), ' · TipPro']),
+				E('span', { 'class': 'muted' }, ['v' + TP_FRONTEND + (status.version && status.version !== TP_FRONTEND ? ' / بک‌اند v' + status.version + ' ⚠' : '')]),
 				seg([['fa','فارسی'],['en','English']], lang, function(v){ lang=v; localStorage.setItem('tippro-lang',v); setSetting('language',v); draw(); }),
 				seg([['light',t().light],['dark',t().dark]], theme, function(v){ theme=v; localStorage.setItem('tippro-theme',v); root.className='tp'+(v==='dark'?' dark':''); setSetting('theme',v); draw(); })
 			]);
@@ -244,10 +253,15 @@ return view.extend({
 				}
 			});
 			cfg.addEventListener('paste', function(){ setTimeout(function(){ cfg.value = cfg.value.trim(); }, 0); });
+			/* Inline status inside the sheet: notifications render behind
+			   the modal, so a save used to look like no reaction at all. */
+			var sheetMsg = E('p', { style: 'font-weight:700;min-height:1.4em' }, ['']);
+			function say(m) { sheetMsg.textContent = m; }
 			ui.showModal(t().addTitle, [
 				E('p', {}, [t().subLink]), sub,
 				E('p', {}, [t().manualEntry + ' / ' + t().qr]), cfg,
 				E('p', {}, [t().file]), file,
+				sheetMsg,
 				E('div', { 'class': 'right' }, [
 					E('button', { 'class': 'btn', click: ui.hideModal }, [t().close]),
 					E('button', { 'class': 'btn', click: function(){
@@ -259,19 +273,27 @@ return view.extend({
 							ui.addNotification(null, E('p', {}, [t().pasteHint]));
 						}
 					} }, [t().paste]),
-					E('button', { 'class': 'btn cbi-button-action', click: function() {
+					E('button', { 'class': 'btn cbi-button-action', click: function(ev) {
+						var btn = ev && ev.currentTarget;
 						var done = function(r) {
+							if (btn) { btn.disabled = false; btn.textContent = t().save; }
 							if (r && r.ok) {
-								ui.hideModal();
-								ui.addNotification(null, E('p', {}, [(r.imported || 0) + ' ' + t().imported + (r.unsupported ? ' · ' + r.unsupported : '')]));
+								say('✅ ' + (r.imported || 0) + ' ' + t().imported + (r.unsupported ? ' · ' + r.unsupported : ''));
 								call('configs').then(function(x){ configs=x.configs||[]; draw(); });
+								setTimeout(ui.hideModal, 1200);
 							} else {
-								ui.addNotification(null, E('p', {}, [t().importFail + ': ' + ((r && (r.detail || r.error)) || '?')]));
+								say('❌ ' + t().importFail + ': ' + ((r && (r.detail || r.error)) || '?'));
 							}
 						};
-						if (sub.value.trim()) call('subscription_update', { url: sub.value.trim() }).then(done);
-						else if (cfg.value.trim()) call('config_add', { link: cfg.value.trim() }).then(done);
-						else ui.addNotification(null, E('p', {}, [t().emptyAdd]));
+						var fail = function(e) {
+							if (btn) { btn.disabled = false; btn.textContent = t().save; }
+							say('❌ ' + t().importFail + ': ' + (e && e.message ? e.message : e));
+						};
+						if (!sub.value.trim() && !cfg.value.trim()) { say('⚠ ' + t().emptyAdd); return; }
+						if (btn) { btn.disabled = true; btn.textContent = 'در حال وارد کردن…'; }
+						say('⏳ در حال وارد کردن، صبر کن…');
+						if (sub.value.trim()) call('subscription_update', { url: sub.value.trim() }).then(done, fail);
+						else call('config_add', { link: cfg.value.trim() }).then(done, fail);
 					} }, [t().save])
 				])
 			]);
