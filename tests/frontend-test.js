@@ -41,7 +41,7 @@ global.window = {};
 const calls = [];
 const status = { state: 'disconnected', passwall2: 1, xray: 1, mode: 'fastest',
   language: 'fa', theme: 'light', autostart: '1', watchdog: '1', iran_direct: '1',
-  iran_count: 10, version: '1.2.0-r1', update_auto: '1', selected: 'a', exit_ip: '83.229.85.92' };
+  iran_count: 10, version: '1.2.1-r1', update_auto: '1', selected: 'a', exit_ip: '83.229.85.92' };
 const configs = [
   { id: 'a', name: 'آلمان · فرانکفورت ۱', proto: 'anytls', host: 'at.example.com', port: '37200', ping: 86, country: '🇩🇪', country_name: 'آلمان' },
   { id: 'b', name: 'vl-test', proto: 'vless', host: 'vl.example.com', port: '443', ping: 10 }];
@@ -162,6 +162,8 @@ const v = factory(view, rpc, ui);
   await new Promise(r => setTimeout(r, 10));
   ok('لاگ زنده + کپی/ذخیره/پاک', root.textContent.includes('hello') &&
      root.byText('کپی').length && root.byText('ذخیره').length && root.byText('پاک‌کردن').length);
+  const cssText = root.findAll(e => e.tag === 'style').map(e => e.textContent).join('');
+  ok('تمام‌صفحه: قاب LuCI پنل را قاب نمی‌کند (fixed inset:0)', cssText.includes('position:fixed;inset:0') && cssText.includes('#E4E6EB') && cssText.includes('#16181D'));
   console.log(`---- PASS=${pass} FAIL=${fail}`);
   process.exit(fail ? 1 : 0);
 })();

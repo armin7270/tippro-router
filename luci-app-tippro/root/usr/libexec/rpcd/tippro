@@ -560,6 +560,10 @@ autostart=$("$UCI" -q get tippro.main.autostart) watchdog=$("$UCI" -q get tippro
 update_auto=$("$UCI" -q get tippro.main.update_auto) subscription_url_set=$sub_set
 --- network ---
 wan_ip=${wan_ip:-unknown} gateway=${gw:-unknown} exit_ip=${exit_ip:-unknown}
+--- wireless / lan bridge (no keys; WiFi clients must be on lan) ---
+$("$UCI" -q show wireless 2>/dev/null | grep -E '\.(ssid|network|disabled|mode|device)=' | head -n 30)
+lan_device=$("$UCI" -q get network.lan.device) lan_ip=$("$UCI" -q get network.lan.ipaddr) wan_device=$("$UCI" -q get network.wan.device)
+bridges: $(ip -o link show type bridge 2>/dev/null | awk '{printf "%s ", $2}'; brctl show 2>/dev/null | tail -n +2 | awk '{printf "%s ", $1}')
 ping_gateway_ms=${ping_gw:-fail} ping_1.1.1.1_ms=${ping_net:-fail}
 --- configs (no secrets) ---
 count=${ncfg:-0} with_passwall2_node=${npw:-0} protocols: ${protos:-none}

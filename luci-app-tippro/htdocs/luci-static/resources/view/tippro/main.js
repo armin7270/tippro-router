@@ -4,7 +4,7 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.2.0-r1';
+var TP_FRONTEND = '1.2.1-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 var TP_ACTIONS = [];
 function tpNote(what) {
@@ -84,16 +84,18 @@ var CSS = `
 --shadow:0 18px 42px rgba(24,27,32,.14),0 4px 14px rgba(24,27,32,.08),inset 0 1px 0 rgba(255,255,255,.55);
 --btn:0 10px 22px rgba(37,99,235,.35),inset 0 1px 0 rgba(255,255,255,.5),inset 0 -3px 7px rgba(0,74,198,.35);
 font-family:Vazirmatn,system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;color:var(--text);
-max-width:1400px;margin:0 auto;padding:18px;border-radius:24px;box-sizing:border-box;
+box-sizing:border-box;position:fixed;inset:0;z-index:10000;overflow-y:auto;overflow-x:hidden;
+margin:0;padding:0;max-width:none;border-radius:0;
 background:radial-gradient(900px 520px at 50% -140px,rgba(37,99,235,.16),transparent 65%),linear-gradient(180deg,var(--bg),var(--bg2))}
 .tp.dark{--bg:#16181D;--bg2:#111317;--card:rgba(29,32,38,.85);--card2:#1D2026;--inset:#121418;
 --text:#ECEEF2;--muted:#A6ADBB;--accent:#618BFF;--green:#49BF8F;--amber:#FA9129;--red:#FF897E;
 --border:rgba(255,255,255,.09);
 --shadow:0 18px 42px rgba(0,0,0,.5),0 4px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
 .tp *{box-sizing:border-box}
+/* 1.2.1: full-viewport takeover — LuCI/Kwrt sidebar+blue header must not frame the panel (Armin photo 2026-12-21). */
 .tp button,.tp input,.tp select,.tp textarea{font-family:inherit}
 .tp button{cursor:pointer}
-.tp .app{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px}
+.tp .app{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;max-width:1400px;margin:0 auto;padding:18px}
 .tp .card{background:var(--card);border:1px solid var(--border);border-radius:24px;box-shadow:var(--shadow);
 backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
 .tp .side{position:sticky;top:18px;height:calc(100vh - 36px);display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -247,8 +249,7 @@ font-weight:900;font-size:13px;text-align:center;min-height:74px}
 .tp .roundrow{flex-direction:column;align-items:center}
 .tp .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tp .modes{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:767px){.tp{padding:14px 14px 104px}
-.tp .app{grid-template-columns:minmax(0,1fr)}
+@media(max-width:767px){.tp .app{grid-template-columns:minmax(0,1fr);padding:14px 14px 104px}
 .tp .row{flex-wrap:wrap}.tp .row .grow{flex:1 1 150px}.tp .cfg{flex-wrap:wrap}
 .tp .side{display:none}
 .tp .topbar{display:flex;align-items:center;gap:10px;padding:12px 14px}
@@ -260,8 +261,7 @@ font-weight:900;font-size:13px;text-align:center;min-height:74px}
 .tp .bottomnav button{flex:1;border:0;background:transparent;color:var(--muted);font-weight:900;font-size:12px;
 border-radius:999px;padding:10px 2px;min-height:48px;white-space:nowrap;overflow:hidden}
 .tp .bottomnav button.on{color:#fff;background:linear-gradient(145deg,#3B82F6,#2563EB);box-shadow:var(--btn)}}
-@media(min-width:1600px){.tp{max-width:1680px;padding:48px}
-.tp .app{gap:26px}
+@media(min-width:1600px){.tp .app{max-width:1680px;padding:48px;gap:26px}
 .tp{font-size:18px}.tp .discwrap{width:256px;height:256px}.tp .disc .lbl{font-size:24px}
 .tp .nav button{font-size:17px;padding:16px 18px;min-height:58px}
 .tp button.act,.tp .btn{min-height:56px;font-size:16px}
