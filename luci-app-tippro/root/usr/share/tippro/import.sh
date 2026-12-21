@@ -46,9 +46,9 @@ fetch_url() {
 	# $1 url -> stdout body; busybox wget has no TLS, so prefer curl /
 	# uclient-fetch (both ship with Kwrt/PassWall2 deps).
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --max-time 25 -A 'v2rayNG/1.8.5' -H 'Accept: */*' "$1" 2>/dev/null && return 0
+		curl -fsSL --connect-timeout 5 --max-time 15 -A 'v2rayNG/1.8.5' -H 'Accept: */*' "$1" 2>/dev/null && return 0
 		# panel may use a self-signed cert on a custom port: retry once
-		curl -fsSLk --max-time 25 -A 'v2rayNG/1.8.5' -H 'Accept: */*' "$1" 2>/dev/null && return 0
+		curl -fsSLk --connect-timeout 5 --max-time 15 -A 'v2rayNG/1.8.5' -H 'Accept: */*' "$1" 2>/dev/null && return 0
 		return 1
 	fi
 	if command -v uclient-fetch >/dev/null 2>&1; then
@@ -534,6 +534,9 @@ else
 fi
 
 total=$($UCI -q show tippro 2>/dev/null | grep -c '=config$')
+# Persistent backup (1.1.14): configs must survive every update even
+# if conffile handling fails; postinst/rpcd restore from this copy.
+cp "${TIPPRO_CONFIG_FILE:-/etc/config/tippro}" "${TIPPRO_CONFIG_BACKUP:-/etc/tippro-config-backup}" 2>/dev/null
 tlog "ok imported=$imported passwall2_nodes=${pw_count:-0} total=$total unsupported=$unsupported warning=$pw_error"
 printf '{"ok":true,"imported":%s,"duplicates":%s,"passwall2_nodes":%s,"total":%s,"unsupported":"%s","warning":"%s"}\n' \
 	"$imported" "$dup" "${pw_count:-0}" "$total" "$(json_escape "$unsupported")" "$pw_error"

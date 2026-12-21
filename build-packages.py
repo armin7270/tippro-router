@@ -5,7 +5,7 @@ import io, os, tarfile, gzip, hashlib, time
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.1.13-r1"
+VERSION = "1.1.14-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
@@ -74,6 +74,7 @@ pre_install = b"""#!/bin/sh
 # every update even if conffile handling fails on a firmware.
 R=${TIPPRO_ROOT:-}
 [ -f "$R/etc/config/tippro" ] && cp "$R/etc/config/tippro" /tmp/tippro-config-backup 2>/dev/null
+[ -f "$R/etc/config/tippro" ] && cp "$R/etc/config/tippro" "$R/etc/tippro-config-backup" 2>/dev/null
 exit 0
 """
 post_install = b"""#!/bin/sh
@@ -93,12 +94,18 @@ echo "$(date '+%F %T') tippro postinst: rpcd HUP sent" >> /tmp/tippro.log 2>/dev
 # is safe -- the Kwrt shift error came from invoking init.d scripts.
 # Restore backed-up config if the update wiped it (no config
 # sections left but the backup had them).
-if [ -f /tmp/tippro-config-backup ] && grep -q "=config" /tmp/tippro-config-backup 2>/dev/null; then
-	if ! grep -q "=config" "$R/etc/config/tippro" 2>/dev/null; then
-		cp /tmp/tippro-config-backup "$R/etc/config/tippro" 2>/dev/null
-		echo "$(date '+%F %T') tippro postinst: user config restored from backup" >> /tmp/tippro.log 2>/dev/null
+for BK in /tmp/tippro-config-backup "$R/etc/tippro-config-backup"; do
+	if [ -f "$BK" ] && grep -q "=config" "$BK" 2>/dev/null; then
+		bn=$(grep -c "=config" "$BK" 2>/dev/null || echo 0)
+		cn=$(grep -c "=config" "$R/etc/config/tippro" 2>/dev/null || echo 0)
+		if [ "${bn:-0}" -gt "${cn:-0}" ] 2>/dev/null; then
+			cp "$BK" "$R/etc/config/tippro" 2>/dev/null
+			echo "$(date '+%F %T') tippro postinst: user config restored from backup ($bn configs)" >> /tmp/tippro.log 2>/dev/null
+		fi
+		break
 	fi
-fi
+done
+[ -f "$R/etc/config/tippro" ] && cp "$R/etc/config/tippro" "$R/etc/tippro-config-backup" 2>/dev/null
 if command -v uci >/dev/null 2>&1; then
 	[ -n "$(uci -q get tippro.main.update_auto)" ] || uci -q set tippro.main.update_auto=1
 	[ -n "$(uci -q get tippro.main.update_check_hours)" ] || uci -q set tippro.main.update_check_hours=6

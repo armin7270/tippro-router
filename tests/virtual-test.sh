@@ -101,6 +101,7 @@ EOF2
 chmod +x "$T/bin/core-stub"; export TIPPRO_CORE=$T/bin/core-stub
 mkdir -p $T/geo; touch $T/geo/geosite.dat $T/geo/geoip.dat; export TIPPRO_GEO_DIR=$T/geo
 export TIPPRO_EXITIP_CACHE=$T/exitip
+export TIPPRO_IMPORT_SYNC=1 TIPPRO_IMPORT_STATUS=$T/import.json TIPPRO_DISCONNECT_FLAG=$T/disconnect.flag
 export TIPPRO_PW_PRESENT=1 TIPPRO_NO_IP=1 TIPPRO_IRAN_OUT=$T/iran.txt TIPPRO_VERSION_FILE=$T/version
  echo 1.1.5-r1 > $T/version; printf 'a.ir
 ' > $T/iran.txt
@@ -548,5 +549,34 @@ has "لینک صفحه اشتراک TipUI خودش به API direct می‌رود
 has "کانفیگ API با هاست واقعی ثبت شد" "$(call configs '{}')" '"host":"api-de.example.com"'
 has "پرچم آلمان از خروجی direct" "$(call configs '{}')" '🇩🇪'
 unset MOCKFETCH_API
+
+# --- 1.1.14: async import, disconnect wins, connecting expiry ---
+OUT=$(TIPPRO_IMPORT_SYNC= call config_add '{"link":"anytls://pw@async.example.com:37200?sni=cloudflare.com#async"}')
+has "واردات ناهمزمان فوری importing برمی‌گرداند" "$OUT" '"state":"importing"'
+i=0; ST=""
+while [ $i -lt 30 ]; do ST=$(call import_status '{}'); case "$ST" in *importing*) sleep 1; i=$((i+1));; *) break;; esac; done
+has "وضعیت واردات ناهمزمان نتیجه نهایی دارد" "$ST" '"ok":true'
+has "کانفیگ واردات ناهمزمان در لیست است" "$(call configs '{}')" 'async.example.com'
+# watchdog must not resurrect explicit disconnect even if pw enabled+node
+echo disconnected > "$TIPPRO_STATE"
+$TIPPRO_UCI -q set 'passwall2.@global[0].enabled=1'; $TIPPRO_UCI -q set 'passwall2.@global[0].node=rulenode'
+TUNNEL_OK=1 TIPPRO_WATCHDOG_ONCE=1 sh $PKG/root/usr/share/tippro/watchdog.sh
+ok "watchdog بعد قطع صریح زنده نمی‌کند (pw روشن)" "$(cat $TIPPRO_STATE)" "disconnected"
+# disconnect returns fast even if PassWall2 stop hangs
+printf '#!/bin/sh\nsleep 20\n' > $T/pw-hang; chmod +x $T/pw-hang
+echo connecting > "$TIPPRO_STATE"
+t0=$(date +%s); OUT=$(TIPPRO_PW_INIT=$T/pw-hang call disconnect '{}'); t1=$(date +%s)
+has "قطع با stop هنگ‌کرده جواب می‌دهد" "$OUT" 'disconnected'
+ok "قطع سریع است (کمتر از ۵ ثانیه)" "$([ $((t1-t0)) -lt 5 ] && echo fast)" "fast"
+ok "وضعیت بعد قطع disconnected است" "$(cat $TIPPRO_STATE)" "disconnected"
+# connecting >180s without core expires to disconnected
+rm -f $MOCKCORE; echo connecting > "$TIPPRO_STATE"; touch -d '10 minutes ago' "$TIPPRO_STATE" 2>/dev/null || touch -t 202001010000 "$TIPPRO_STATE"
+$TIPPRO_UCI -q set 'passwall2.@global[0].enabled=1'
+has "connecting کهنه بدون هسته منقضی می‌شود" "$(call status '{}')" '"state":"disconnected"'
+touch $MOCKCORE
+# persistence + diagnostic guards present in shipped code
+has "بکاپ ماندگار کانفیگ در import" "$(cat $TIPPRO_IMPORT)" 'tippro-config-backup'
+has "گزارش تشخیصی هرگز خالی نیست (بک‌اند)" "$(cat $RPCD)" 'minimal report is never empty'
+has "واردات ناهمزمان در فرانت پول می‌شود" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" 'pollImport'
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

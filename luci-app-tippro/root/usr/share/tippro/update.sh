@@ -123,6 +123,8 @@ do_install() {
 		fail download_failed "دانلود نسخه $LATEST ناموفق بود؛ اینترنت روتر را چک کن و دوباره تلاش می‌شود." "$cur" "$LATEST"
 		return 1
 	fi
+	cp /etc/config/tippro /tmp/tippro-config-backup 2>/dev/null
+	cp /etc/config/tippro /etc/tippro-config-backup 2>/dev/null
 	log "installing $file with $pm"
 	if [ "$pm" = apk ]; then
 		"$APK" add --allow-untrusted "$file" >> "$LOG" 2>&1

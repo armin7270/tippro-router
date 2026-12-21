@@ -4,20 +4,20 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.1.13-r1';
+var TP_FRONTEND = '1.1.14-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 var TP_ACTIONS = [];
 function tpNote(what) {
 	TP_ACTIONS.push(new Date().toISOString() + ' ' + what);
 	if (TP_ACTIONS.length > 40) TP_ACTIONS.shift();
 }
-function call(method, params) {
+function call(method, params, timeoutMs) {
 	tpNote('call ' + method);
 	var p = rpc.declare({ object: 'tippro', method: method, params: params ? Object.keys(params) : [], expect: {} })
 		.apply(null, params ? Object.values(params) : []);
 	/* A hung backend must never look like a dead click: fail loudly. */
 	var timeout = new Promise(function(_, reject) {
-		setTimeout(function(){ reject(new Error('timeout')); }, 45000);
+		setTimeout(function(){ reject(new Error('timeout')); }, timeoutMs || 45000);
 	});
 	return Promise.race([p, timeout]).then(function(r) {
 		tpNote(method + ' -> ' + (r && r.ok === false ? 'ERROR ' + (r.error || '') : 'ok'));
@@ -25,7 +25,7 @@ function call(method, params) {
 	}).catch(function(e) {
 		tpNote(method + ' -> FAILED ' + (e && e.message ? e.message : e));
 		var msg = (e && e.message === 'timeout')
-			? 'بک‌اند پنل در ۴۵ ثانیه جواب نداد (' + method + ')؛ اینترنت روتر یا PassWall2 را چک کن.'
+			? 'بک‌اند پنل به‌موقع جواب نداد (' + method + ')؛ اینترنت روتر یا PassWall2 را چک کن.'
 			: 'خطای بک‌اند پنل (' + method + '): ' + (e && e.message ? e.message : e) + ' — روتر را یک بار ری‌بوت کن.';
 		ui.addNotification(null, E('p', {}, [msg]));
 		throw e;
@@ -288,8 +288,8 @@ return view.extend({
 		function toggleConnect() {
 			if (status.state === 'connected' || status.state === 'connecting') call('disconnect').then(function(){ status.state='disconnected'; draw(); });
 			else call('connect', { id: status.selected || '', mode: mode }).then(function(r){
-				if (r && r.ok) { status.state='connecting'; draw(); poll(); }
-				else { ui.addNotification(null, E('p', {}, [r && r.error === 'passwall2_missing' ? t().passwallMissing : r && r.error === 'core_not_running' ? 'هسته PassWall2 روشن نشد (Core: NOT RUNNING)؛ گزارش تشخیصی را برای آنا بفرست.' : t().nodeMissing])); status.state='connecting'; draw(); poll(); }
+				if (r && r.ok) { status.state=(r && r.state)||'connecting'; draw(); if (status.state==='connecting') poll(); }
+				else { ui.addNotification(null, E('p', {}, [r && r.error === 'passwall2_missing' ? t().passwallMissing : r && r.error === 'core_not_running' ? 'هسته PassWall2 روشن نشد (Core: NOT RUNNING)؛ گزارش تشخیصی را برای آنا بفرست.' : t().nodeMissing])); status.state=(r && r.state)||'disconnected'; draw(); if (status.state==='connecting') poll(); }
 			});
 		}
 		function poll() { setTimeout(function(){ callTippro().then(function(s){ status=s; draw(); if (s.state==='connecting') poll(); }); }, 4000); }
@@ -420,8 +420,16 @@ return view.extend({
 						if (!sub.value.trim() && !cfg.value.trim()) { say('⚠ ' + t().emptyAdd); return; }
 						if (btn) { btn.disabled = true; btn.textContent = 'در حال وارد کردن…'; }
 						say('⏳ در حال وارد کردن، صبر کن…');
-						if (sub.value.trim()) call('subscription_update', { url: sub.value.trim() }).then(done, fail);
-						else call('config_add', { link: cfg.value.trim() }).then(done, fail);
+						var pollImport = function(tries) {
+							call('import_status', null, 15000).then(function(r) {
+								if (r && r.state === 'importing' && tries < 90) { say('⏳ در حال وارد کردن کانفیگ‌ها… (' + (tries*2) + ' ثانیه)'); setTimeout(function(){ pollImport(tries+1); }, 2000); }
+								else if (r && r.state === 'importing') fail(new Error('واردات بیش از ۳ دقیقه طول کشید؛ لاگ زنده و گزارش تشخیصی را بفرست'));
+								else done(r);
+							}, function(e) { if (tries < 90) setTimeout(function(){ pollImport(tries+1); }, 2000); else fail(e); });
+						};
+						var startImport = function(p) { p.then(function(r) { if (r && r.state === 'importing') pollImport(0); else done(r); }, fail); };
+						if (sub.value.trim()) startImport(call('subscription_update', { url: sub.value.trim() }, 30000));
+						else startImport(call('config_add', { link: cfg.value.trim() }, 30000));
 					} }, [t().save])
 				])
 			]);
@@ -541,13 +549,15 @@ return view.extend({
 								} }, [t().copy])
 							])
 						]);
-						call('diagnostic', { actions: TP_ACTIONS.join('\n'), frontend: TP_FRONTEND }).then(function(r) {
+						call('diagnostic', { actions: TP_ACTIONS.join('\n'), frontend: TP_FRONTEND }, 90000).then(function(r) {
 							if (btn) { btn.disabled = false; btn.textContent = t().diag; }
 							report = (r && r.report) || '';
-							area.value = report || 'گزارش خالی برگشت؛ یک بار دیگر بزن و اگر باز خالی بود از همین صفحه عکس بفرست.';
+							if (!report) report = '=== TipPro Router diagnostic report for Ana ===\npanel_frontend: ' + TP_FRONTEND + '\nnote: backend returned empty report\n--- last user actions in panel ---\n' + TP_ACTIONS.join('\n') + '\n=== end of report (no secrets included) ===';
+						area.value = report;
 						}, function(e) {
 							if (btn) { btn.disabled = false; btn.textContent = t().diag; }
-							area.value = 'ساخت گزارش ناموفق بود: ' + (e && e.message ? e.message : e) + '\nاز همین صفحه عکس بگیر و برای آنا بفرست.';
+							report = '=== TipPro Router diagnostic report for Ana ===\npanel_frontend: ' + TP_FRONTEND + '\nerror: ' + (e && e.message ? e.message : e) + '\n--- last user actions in panel ---\n' + TP_ACTIONS.join('\n') + '\n=== end of report (no secrets included) ===';
+						area.value = report;
 						});
 					} }, [t().diag])
 				]),

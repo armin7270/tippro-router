@@ -13,6 +13,10 @@ LOGFILE=${TIPPRO_LOG:-/usr/share/tippro/tippro.log}
 APPLY=${TIPPRO_APPLY:-/usr/share/tippro/apply.sh}
 CORE=${TIPPRO_CORE:-/usr/share/tippro/core.sh}
 EXITIP_CACHE=${TIPPRO_EXITIP_CACHE:-/tmp/tippro.exitip}
+IMPORT_STATUS=${TIPPRO_IMPORT_STATUS:-/tmp/tippro.import.json}
+DISCONNECT_FLAG=${TIPPRO_DISCONNECT_FLAG:-/tmp/tippro.disconnect}
+CONFIG_BACKUP=${TIPPRO_CONFIG_BACKUP:-/etc/tippro-config-backup}
+CONFIG_FILE=${TIPPRO_CONFIG_FILE:-/etc/config/tippro}
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 # json_get <key>: stdin is the ubus JSON input; print the decoded string
@@ -124,7 +128,7 @@ list)
  "ping":{"id":"str"},"ping_all":{},"connect":{"id":"str","mode":"str"},
  "disconnect":{},"config_add":{"link":"str"},"config_delete":{"id":"str"},
  "subscription_update":{"url":"str"},"settings":{"key":"str","value":"str"},
- "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"selftest":{},"diagnostic":{"actions":"str","frontend":"str"},"update_check":{},"update_install":{},"core_install":{"core":"str"}}
+ "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"selftest":{},"diagnostic":{"actions":"str","frontend":"str"},"update_check":{},"update_install":{},"core_install":{"core":"str"},"import_status":{}}
 EOF
 	;;
 call)
@@ -142,7 +146,17 @@ call)
 		# Never claim connected/connecting when PassWall2 is off or
 		# its core is not actually running (real-router screenshot:
 		# panel said connected, PassWall2 Core: NOT RUNNING).
-		if [ "$state" != disconnected ] && { [ "$pw_enabled" != 1 ] || [ "$core" != 1 ]; }; then
+		if [ "$state" != disconnected ] && [ "$pw_enabled" != 1 ]; then
+			# PassWall2 off = disconnected, never eternal connecting.
+			state=disconnected; echo disconnected > "$STATE"
+		elif [ "$state" = connecting ] && [ "$core" != 1 ] && [ -z "$TIPPRO_NO_CORE_CHECK" ]; then
+			# Connecting for >180s with no core = failed, not forever.
+			mt=$(date -r "$STATE" +%s 2>/dev/null || echo 0)
+			if [ $(( $(date +%s) - mt )) -gt 180 ]; then
+				state=disconnected; echo disconnected > "$STATE"
+				tlog "status: connecting expired (>180s, no core) -> disconnected"
+			fi
+		elif [ "$state" = connected ] && [ "$core" != 1 ]; then
 			[ -n "$TIPPRO_NO_CORE_CHECK" ] || state=connecting
 		fi
 		ip=$(exit_ip_cached "$state")
@@ -165,6 +179,11 @@ call)
 		# by an update) but PassWall2 still has our TipPro nodes,
 		# mirror them back instead of showing an empty panel.
 		ncfg=$("$UCI" -q show tippro 2>/dev/null | grep -c '\.host=')
+		if [ "${ncfg:-0}" = 0 ] && [ -f "$CONFIG_BACKUP" ] && grep -q '=config' "$CONFIG_BACKUP" 2>/dev/null; then
+			cp "$CONFIG_BACKUP" "$CONFIG_FILE" 2>/dev/null
+			ncfg=$("$UCI" -q show tippro 2>/dev/null | grep -c '\.host=')
+			tlog "configs restored from persistent backup"
+		fi
 		if [ "${ncfg:-0}" = 0 ]; then
 			"$UCI" -q show passwall2 2>/dev/null | sed -n "s/^passwall2\.\([^.=]*\)=nodes$/\1/p" | while read -r nid; do
 				[ "$("$UCI" -q get "passwall2.$nid.group")" = TipPro ] || continue
@@ -241,7 +260,7 @@ call)
 				if ! "$CORE" status 2>/dev/null | grep -q "^sing-box source=\(system\|runtime\)"; then
 					echo connecting > "$STATE"
 					tlog "connect: node missing + sing-box missing, downloading core to /tmp in background"
-					( "$CORE" ensure sing-box >> "$LOGFILE" 2>&1; link=$("$UCI" -q get "tippro.$id.link"); [ -n "$link" ] && "$IMPORT" link "$link" >> "$LOGFILE" 2>&1; npw=$("$UCI" -q get "tippro.$id.pw_id"); if [ -n "$npw" ]; then "$APPLY" "$npw" >> "$LOGFILE" 2>&1 && tlog "connect ok after core+node node=$npw" || tlog "connect FAILED core_not_running after core+node"; else tlog "connect FAILED node_missing after core download"; echo disconnected > "$STATE"; fi ) >/dev/null 2>&1 &
+					( "$CORE" ensure sing-box >> "$LOGFILE" 2>&1; link=$("$UCI" -q get "tippro.$id.link"); [ -n "$link" ] && "$IMPORT" link "$link" >> "$LOGFILE" 2>&1; npw=$("$UCI" -q get "tippro.$id.pw_id"); if [ "$(cat "$STATE" 2>/dev/null)" = disconnected ]; then tlog "connect aborted: user disconnected"; elif [ -n "$npw" ]; then "$APPLY" "$npw" >> "$LOGFILE" 2>&1 && tlog "connect ok after core+node node=$npw" || tlog "connect FAILED core_not_running after core+node"; else tlog "connect FAILED node_missing after core download"; echo disconnected > "$STATE"; fi ) >/dev/null 2>&1 &
 					printf '{"ok":true,"state":"connecting","core_downloading":"sing-box"}\n'; exit 0
 				fi;;
 			esac
@@ -254,7 +273,7 @@ call)
 			# Connect must not hang the panel for the whole download.
 			echo connecting > "$STATE"
 			tlog "connect: $need missing, downloading core in background"
-			( if "$CORE" ensure "$need" >> "$LOGFILE" 2>&1; then
+			( if [ "$(cat "$STATE" 2>/dev/null)" = disconnected ]; then tlog "connect aborted: user disconnected"; elif "$CORE" ensure "$need" >> "$LOGFILE" 2>&1; then
 				"$APPLY" "$pw_id" >> "$LOGFILE" 2>&1 && tlog "connect ok after core download node=$pw_id" || tlog "connect FAILED core_not_running after download node=$pw_id"
 			  else tlog "connect FAILED core download $need"; echo disconnected > "$STATE"; fi ) >/dev/null 2>&1 &
 			printf '{"ok":true,"state":"connecting","core_downloading":"%s"}\n' "$need"; exit 0
@@ -269,29 +288,61 @@ call)
 		fi
 		;;
 	disconnect)
-		"$UCI" -q set "passwall2.@global[0].enabled=0"; "$UCI" -q commit passwall2
-		[ -x "$PW_INIT" ] && "$PW_INIT" stop >/dev/null 2>&1
+		# State + flag FIRST (1.1.14): a hanging PassWall2 stop or a
+		# concurrent apply/watchdog must never resurrect connecting.
 		echo disconnected > "$STATE"
+		date +%s > "$DISCONNECT_FLAG" 2>/dev/null
+		"$UCI" -q set "passwall2.@global[0].enabled=0"; "$UCI" -q commit passwall2
 		rm -f "$EXITIP_CACHE"
+		if [ -x "$PW_INIT" ]; then
+			( run_timeout 15 "$PW_INIT" stop >/dev/null 2>&1 ) >/dev/null 2>&1 &
+		fi
 		tlog "disconnect done"
 		printf '{"ok":true,"state":"disconnected"}\n'
 		;;
 	config_add)
 		link=$(printf '%s' "$input" | json_get link)
-		out=$("$IMPORT" link "$link"); printf '%s\n' "$out"
-		case "$out" in *'"ok":true'*) tlog "config_add ok";; *) tlog "config_add FAILED $(printf '%s' "$out" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')";; esac
+		if [ -n "$TIPPRO_IMPORT_SYNC" ]; then
+			out=$("$IMPORT" link "$link"); printf '%s\n' "$out"
+		else
+			# Async (1.1.14): subscription fetch+import of ~50 configs
+			# exceeded the 45s panel/ubus timeout on the real router.
+			printf '{"ok":true,"state":"importing"}\n' > "$IMPORT_STATUS"
+			( out=$("$IMPORT" link "$link" 2>/dev/null); [ -n "$out" ] || out='{"ok":false,"error":"import_empty","detail":"واردات نتیجه‌ای برنگرداند"}'
+			  printf '%s\n' "$out" > "$IMPORT_STATUS.tmp"; mv "$IMPORT_STATUS.tmp" "$IMPORT_STATUS"
+			  case "$out" in *'"ok":true'*) tlog "config_add ok (async)";; *) tlog "config_add FAILED (async)";; esac
+			) >/dev/null 2>&1 &
+			printf '{"ok":true,"state":"importing"}\n'
+		fi
+		;;
+	import_status)
+		if [ -s "$IMPORT_STATUS" ]; then cat "$IMPORT_STATUS"
+		else printf '{"ok":true,"state":"idle"}\n'; fi
 		;;
 	config_delete)
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 		pw_id=$("$UCI" -q get "tippro.$id.pw_id")
 		[ -n "$pw_id" ] && { "$UCI" -q delete "passwall2.$pw_id"; "$UCI" -q commit passwall2; }
+		if [ "$("$UCI" -q get tippro.main.selected)" = "$id" ]; then
+			"$UCI" -q set "tippro.main.selected="; echo disconnected > "$STATE"
+			date +%s > "$DISCONNECT_FLAG" 2>/dev/null
+		fi
 		"$UCI" -q delete "tippro.$id" && "$UCI" -q commit tippro
 		printf '{"ok":true}\n'
 		;;
 	subscription_update)
 		url=$(printf '%s' "$input" | json_get url)
-		out=$("$IMPORT" url "$url"); printf '%s\n' "$out"
-		case "$out" in *'"ok":true'*) tlog "subscription_update ok";; *) tlog "subscription_update FAILED $(printf '%s' "$out" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')";; esac
+		[ -n "$url" ] || url=$("$UCI" -q get tippro.main.subscription_url)
+		if [ -n "$TIPPRO_IMPORT_SYNC" ]; then
+			out=$("$IMPORT" url "$url"); printf '%s\n' "$out"
+		else
+			printf '{"ok":true,"state":"importing"}\n' > "$IMPORT_STATUS"
+			( out=$("$IMPORT" url "$url" 2>/dev/null); [ -n "$out" ] || out='{"ok":false,"error":"import_empty","detail":"واردات نتیجه‌ای برنگرداند"}'
+			  printf '%s\n' "$out" > "$IMPORT_STATUS.tmp"; mv "$IMPORT_STATUS.tmp" "$IMPORT_STATUS"
+			  case "$out" in *'"ok":true'*) tlog "subscription_update ok (async)";; *) tlog "subscription_update FAILED (async)";; esac
+			) >/dev/null 2>&1 &
+			printf '{"ok":true,"state":"importing"}\n'
+		fi
 		;;
 	settings)
 		key=$(printf '%s' "$input" | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
@@ -385,9 +436,10 @@ call)
 			gw=$(printf '%s' "$wan_json" | sed -n 's/.*"nexthop": *"\([0-9.]*\)".*/\1/p' | head -1)
 		fi
 		[ -n "$gw" ] || gw=$(ip route 2>/dev/null | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -1)
-		exit_ip=""; [ -n "$TIPPRO_NO_IP" ] || exit_ip=$(run_timeout 5 wget -q -T 3 -O - http://api.ipify.org 2>/dev/null)
+		exit_ip=$(cat "$EXITIP_CACHE" 2>/dev/null)
+		[ -n "$exit_ip" ] || [ -n "$TIPPRO_NO_IP" ] || exit_ip=$(run_timeout 4 wget -q -T 2 -O - http://api.ipify.org 2>/dev/null)
 		ping_gw=""; [ -n "$gw" ] && ping_gw=$(ping_host "$gw")
-		ping_net=""; [ -n "$TIPPRO_NO_IP" ] || ping_net=$(ping_host 1.1.1.1)
+		ping_net="skipped"
 		ncfg=$("$UCI" -q show tippro 2>/dev/null | grep -c '=config$')
 		npw=$("$UCI" -q show tippro 2>/dev/null | grep -c '\.pw_id=')
 		protos=$("$UCI" -q show tippro 2>/dev/null | sed -n "s/^tippro\.[^.]*\.proto='\{0,1\}\([^']*\)'\{0,1\}$/\1/p" | sort | uniq -c | awk '{printf "%s=%s ", $2, $1}')
@@ -408,9 +460,9 @@ call)
 		# config/server. 000 = tunnel/DNS path failure.
 		site_probe() {
 			_host=$1; _url=$2
-			_dns=$(run_timeout 5 nslookup "$_host" 2>/dev/null | sed -n 's/^Address: //p' | tail -1)
+			_dns=$(run_timeout 3 nslookup "$_host" 2>/dev/null | sed -n 's/^Address: //p' | tail -1)
 			if command -v curl >/dev/null 2>&1; then
-				_out=$(run_timeout 12 curl -sS -o /dev/null --max-time 10 --socks5-hostname 127.0.0.1:1070 -w 'http=%{http_code} time=%{time_total}s' "$_url" 2>&1)
+				_out=$(run_timeout 6 curl -sS -o /dev/null --connect-timeout 3 --max-time 5 --socks5-hostname 127.0.0.1:1070 -w 'http=%{http_code} time=%{time_total}s' "$_url" 2>&1)
 				_rc=$?
 				[ $_rc -ne 0 ] && _out="$_out curl_rc=$_rc"
 			else
@@ -473,6 +525,15 @@ $(tail -n 80 "$LOGFILE" 2>/dev/null | mask)
 === end of report (no secrets included) ===
 EOF
 )
+		[ -n "$report" ] || report="=== TipPro Router diagnostic report for Ana ===
+generated: $(date '+%F %T %Z')
+panel_frontend: ${frontend:-unknown}
+panel_backend: $(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)
+state: $(cat "$STATE" 2>/dev/null || echo disconnected)
+note: full report generation failed; this minimal report is never empty
+--- recent log ---
+$(tail -n 40 "$LOGFILE" 2>/dev/null | mask)
+=== end of report (no secrets included) ==="
 		tlog "diagnostic report generated"
 		printf '{"report":"%s"}\n' "$(printf '%s\n' "$report" | awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"\\t"); print $0 "\\n"}')"
 		;;

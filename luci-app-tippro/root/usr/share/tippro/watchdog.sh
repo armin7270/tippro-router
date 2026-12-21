@@ -27,6 +27,9 @@ probe() {
 }
 want_connected() {
 	st=$(cat "$STATE" 2>/dev/null)
+	# Explicit user disconnect always wins: PassWall2 enabled+node
+	# leftovers must never resurrect a disconnected panel (1.1.14).
+	[ "$st" = disconnected ] && return 1
 	[ "$st" = connected ] || [ "$st" = connecting ] && return 0
 	[ "$($UCI -q get 'passwall2.@global[0].enabled')" = 1 ] && \
 	[ -n "$($UCI -q get 'passwall2.@global[0].node')" ]

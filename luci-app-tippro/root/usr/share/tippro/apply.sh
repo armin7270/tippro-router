@@ -41,8 +41,16 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 	rmdir "$LOCK" 2>/dev/null; mkdir "$LOCK" 2>/dev/null || exit 0
 fi
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
+APPLY_START=$(date +%s)
+# Disconnect pressed while apply/connect was running wins: never
+# re-enable PassWall2 after the user pressed disconnect (1.1.14).
+disconnect_wins() {
+	d=$(cat "${TIPPRO_DISCONNECT_FLAG:-/tmp/tippro.disconnect}" 2>/dev/null)
+	[ -n "$d" ] && [ "$d" -ge "$APPLY_START" ] 2>/dev/null
+}
 
 setv() { "$UCI" -q set "$1=$2"; }
+disconnect_wins && { echo "$(date '+%F %T') tippro apply: aborted, disconnect wins" >> "$LOG" 2>/dev/null; exit 3; }
 
 # --- global ---
 setv 'passwall2.@global[0].enabled' 1
@@ -144,9 +152,11 @@ core_running() {
 	elif command -v netstat >/dev/null 2>&1; then netstat -lnt 2>/dev/null | grep -q ':1070 '
 	else return 0; fi
 }
+disconnect_wins && exit 3
 [ -n "$TIPPRO_APPLY_NOWAIT" ] && { [ -x "$PW_INIT" ] && "$PW_INIT" restart >/dev/null 2>&1; exit 0; }
 try=0
 while [ $try -lt 2 ]; do
+	disconnect_wins && exit 3
 	[ -x "$PW_INIT" ] && "$PW_INIT" restart >/dev/null 2>&1
 	i=0
 	while [ $i -lt 15 ]; do
