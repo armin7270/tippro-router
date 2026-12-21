@@ -53,7 +53,7 @@ const rpc = { declare: ({ method }) => function (...args) {
     devices: { devices: [{ mac: 'aa:bb', ip: '10.0.0.5', name: 'phone', blocked: '0', route: 'tunnel' }] },
     device_action: { ok: true }, log: { log: 'hello\\nworld' },
     leaktest: { exit_ip: '1.2.3.4', dns: '8.8.8.8' }, connections: { connections: 5 },
-    iran_update: { ok: true }, selftest: { version: '1.1.5-r1', items: [{ name: 'بک‌اند', ok: 1, detail: 'ok' }] }, update_check: { ok: true, latest: '1.1.3-r1', update_available: 0 } };
+    iran_update: { ok: true }, selftest: { version: '1.1.7-r1', items: [{ name: 'بک‌اند', ok: 1, detail: 'ok' }] }, diagnostic: { report: '=== TipPro Router diagnostic report for Ana ===\npanel_frontend: 1.1.7-r1' }, update_check: { ok: true, latest: '1.1.3-r1', update_available: 0 } };
   return Promise.resolve(data[method] || {});
 } };
 let modal = null; const notes = [];
@@ -136,6 +136,14 @@ const v = factory(view, rpc, ui);
   root.byText('بررسی آپدیت')[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('بررسی آپدیت', calls.some(c => c[0] === 'update_check'));
+  ok('دکمه گزارش تشخیصی در تنظیمات', root.byText('گزارش تشخیصی برای آنا').length >= 1);
+  root.findAll(e => e.tag === 'button' && e.textContent === 'گزارش تشخیصی برای آنا')[0].click();
+  await new Promise(r => setTimeout(r, 10));
+  ok('گزارش تشخیصی با کلیک ساخته و نمایش داده شد', calls.some(c => c[0] === 'diagnostic') && !!modal && modal.findAll(e => e.tag === 'textarea')[0].value.includes('diagnostic report'));
+  ok('گزارش دکمه کپی و ذخیره دارد', modal.byText('کپی').length >= 1 && modal.byText('ذخیره').length >= 1);
+  modal.byText('کپی')[0].click();
+  ok('کپی گزارش روی HTTP پیام روشن می‌دهد', modal.textContent.includes('Ctrl+C') || modal.textContent.includes('کپی شد'));
+  modal.byText('بستن')[0].click();
   // log tab
   root.byText('لاگ زنده')[0].click();
   await new Promise(r => setTimeout(r, 10));

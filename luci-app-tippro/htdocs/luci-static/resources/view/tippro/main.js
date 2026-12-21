@@ -4,16 +4,26 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.1.6-r1';
+var TP_FRONTEND = '1.1.7-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
+var TP_ACTIONS = [];
+function tpNote(what) {
+	TP_ACTIONS.push(new Date().toISOString() + ' ' + what);
+	if (TP_ACTIONS.length > 40) TP_ACTIONS.shift();
+}
 function call(method, params) {
+	tpNote('call ' + method);
 	var p = rpc.declare({ object: 'tippro', method: method, params: params ? Object.keys(params) : [], expect: {} })
 		.apply(null, params ? Object.values(params) : []);
 	/* A hung backend must never look like a dead click: fail loudly. */
 	var timeout = new Promise(function(_, reject) {
 		setTimeout(function(){ reject(new Error('timeout')); }, 45000);
 	});
-	return Promise.race([p, timeout]).catch(function(e) {
+	return Promise.race([p, timeout]).then(function(r) {
+		tpNote(method + ' -> ' + (r && r.ok === false ? 'ERROR ' + (r.error || '') : 'ok'));
+		return r;
+	}).catch(function(e) {
+		tpNote(method + ' -> FAILED ' + (e && e.message ? e.message : e));
 		var msg = (e && e.message === 'timeout')
 			? 'بک‌اند پنل در ۴۵ ثانیه جواب نداد (' + method + ')؛ اینترنت روتر یا PassWall2 را چک کن.'
 			: 'خطای بک‌اند پنل (' + method + '): ' + (e && e.message ? e.message : e) + ' — روتر را یک بار ری‌بوت کن.';
@@ -43,7 +53,7 @@ var I18N = {
 		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
 		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
 		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
-		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', selftest:'خودآزمایی پنل', backendDead:'بک‌اند پنل روی روتر پاسخ نمی‌دهد. روتر را یک بار ری‌بوت کن و دوباره این صفحه را باز کن؛ اگر باز هم همین بود از همین صفحه عکس بفرست.', retry:'تلاش دوباره', pasteHint:'کادر انتخاب شد؛ حالا Ctrl+V را بزن تا لینک بچسبد، بعد ذخیره را بزن.', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
+		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', selftest:'خودآزمایی پنل', diag:'گزارش تشخیصی برای آنا', diagDesc:'با یک لمس گزارش کامل (نسخه، روتر، شبکه، خطاها و لاگ) ساخته می‌شود؛ هیچ رمز و لینک اشتراکی داخلش نیست. کپی کن و برای آنا بفرست.', diagMaking:'در حال ساخت گزارش…', diagCopied:'گزارش کپی شد؛ برای آنا بفرست.', diagCopyFail:'کپی خودکار نشد؛ متن انتخاب شد، با Ctrl+C کپی کن.', backendDead:'بک‌اند پنل روی روتر پاسخ نمی‌دهد. روتر را یک بار ری‌بوت کن و دوباره این صفحه را باز کن؛ اگر باز هم همین بود از همین صفحه عکس بفرست.', retry:'تلاش دوباره', pasteHint:'کادر انتخاب شد؛ حالا Ctrl+V را بزن تا لینک بچسبد، بعد ذخیره را بزن.', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
 	en: { dir:'ltr', connect:'Connect', disconnect:'Disconnect', connecting:'Connecting…', connected:'Connected', disconnected:'Disconnected',
 		auto:'Auto connect', manual:'Manual', fastest:'Fastest', gaming:'Gaming', balance:'Balance',
 		configs:'Configs', devices:'Devices', settings:'Settings', log:'Live log', search:'Search…',
@@ -64,7 +74,7 @@ var I18N = {
 		updateFailed:'Update check failed; check the router internet.',
 		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
 		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
-		qrFail:'QR could not be read; paste the link text manually.', selftest:'Panel self-test', backendDead:'Panel backend is not responding on the router. Reboot the router once and reopen this page.', retry:'Retry', pasteHint:'Field focused; press Ctrl+V to paste, then Save.', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
+		qrFail:'QR could not be read; paste the link text manually.', selftest:'Panel self-test', diag:'Diagnostic report for Ana', diagDesc:'One tap builds a full report (versions, router, network, errors, log); no passwords or subscription links inside. Copy and send it to Ana.', diagMaking:'Building report…', diagCopied:'Report copied; send it to Ana.', diagCopyFail:'Auto-copy failed; text selected, copy with Ctrl+C.', backendDead:'Panel backend is not responding on the router. Reboot the router once and reopen this page.', retry:'Retry', pasteHint:'Field focused; press Ctrl+V to paste, then Save.', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
 };
 
 var CSS = `
@@ -375,6 +385,42 @@ return view.extend({
 							]);
 						});
 					} }, [t().selftest])
+				]),
+				E('div', { 'class': 'row' }, [
+					E('span', {}, [E('b', {}, [t().diag]), E('div', { 'class': 'muted' }, [t().diagDesc])]),
+					E('button', { 'class': 'act', click: function(ev) {
+						var btn = ev && ev.currentTarget;
+						if (btn) { btn.disabled = true; btn.textContent = t().diagMaking; }
+						tpNote('diagnostic requested');
+						call('diagnostic', { actions: TP_ACTIONS.join('\n'), frontend: TP_FRONTEND }).then(function(r) {
+							if (btn) { btn.disabled = false; btn.textContent = t().diag; }
+							var report = (r && r.report) || '';
+							var area = E('textarea', { rows: 18, readonly: 'readonly', style: 'width:100%;direction:ltr;text-align:left;font-size:12px' });
+							area.value = report;
+							var msg = E('p', { style: 'font-weight:700' }, ['']);
+							ui.showModal(t().diag, [
+								area, msg,
+								E('div', { 'class': 'right' }, [
+									E('button', { 'class': 'btn', click: ui.hideModal }, [t().close]),
+									E('button', { 'class': 'btn', click: function() {
+										var a = document.createElement('a');
+										a.href = URL.createObjectURL(new Blob([report], { type: 'text/plain' }));
+										a.download = 'tippro-diagnostic.txt'; a.click(); URL.revokeObjectURL(a.href);
+									} }, [t().save]),
+									E('button', { 'class': 'btn cbi-button-action', click: function() {
+										area.focus(); area.select();
+										var done = function() { msg.textContent = '✅ ' + t().diagCopied; };
+										if (navigator.clipboard && navigator.clipboard.writeText)
+											navigator.clipboard.writeText(report).then(done, function(){ msg.textContent = t().diagCopyFail; });
+										else if (document.execCommand && document.execCommand('copy')) done();
+										else msg.textContent = t().diagCopyFail;
+									} }, [t().copy])
+								])
+							]);
+						}, function(e) {
+							if (btn) { btn.disabled = false; btn.textContent = t().diag; }
+						});
+					} }, [t().diag])
 				]),
 				row(t().updateAuto, t().updateAutoDesc, sw(status.update_auto !== '0', function(v){ status.update_auto=v?'1':'0'; setSetting('update_auto',status.update_auto).then(draw); })),
 				updateRow(),

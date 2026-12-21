@@ -48,7 +48,7 @@ list)
  "ping":{"id":"str"},"ping_all":{},"connect":{"id":"str","mode":"str"},
  "disconnect":{},"config_add":{"link":"str"},"config_delete":{"id":"str"},
  "subscription_update":{"url":"str"},"settings":{"key":"str","value":"str"},
- "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"selftest":{},"update_check":{},"update_install":{}}
+ "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"selftest":{},"diagnostic":{"actions":"str","frontend":"str"},"update_check":{},"update_install":{}}
 EOF
 	;;
 call)
@@ -132,7 +132,8 @@ call)
 		;;
 	config_add)
 		link=$(printf '%s' "$input" | sed -n 's/.*"link":"\([^"]*\)".*/\1/p' | sed 's/\\n/\n/g; s/\\\//\//g')
-		"$IMPORT" link "$link"
+		out=$("$IMPORT" link "$link"); printf '%s\n' "$out"
+		case "$out" in *'"ok":true'*) tlog "config_add ok";; *) tlog "config_add FAILED $(printf '%s' "$out" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')";; esac
 		;;
 	config_delete)
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
@@ -143,7 +144,8 @@ call)
 		;;
 	subscription_update)
 		url=$(printf '%s' "$input" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p' | sed 's/\\\//\//g')
-		"$IMPORT" url "$url"
+		out=$("$IMPORT" url "$url"); printf '%s\n' "$out"
+		case "$out" in *'"ok":true'*) tlog "subscription_update ok";; *) tlog "subscription_update FAILED $(printf '%s' "$out" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')";; esac
 		;;
 	settings)
 		key=$(printf '%s' "$input" | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
@@ -212,6 +214,76 @@ call)
 		add "کانفیگ‌های ذخیره‌شده" 1 "${ncfg:-0} کانفیگ"
 		touch "$LOGFILE" 2>/dev/null && add "لاگ زنده" 1 "قابل نوشتن است" || add "لاگ زنده" 0 "فایل لاگ قابل نوشتن نیست"
 		printf '{"items":[%s],"version":"%s"}\n' "$(printf '%s' "$items" | sed 's/,$//')" "$(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)"
+		;;
+
+	diagnostic)
+		# One-tap diagnostic report for Ana. Whitelisted settings only;
+		# config links, subscription URL and credentials are NEVER included.
+		actions=$(printf '%s' "$input" | sed -n 's/.*"actions":"\([^"]*\)".*/\1/p' | sed 's/\\n/\n/g')
+		frontend=$(printf '%s' "$input" | sed -n 's/.*"frontend":"\([^"]*\)".*/\1/p')
+		mask() { sed -E 's#(://)[^/@[:space:]]+@#\1***@#g; s#((password|passwd|token|secret|uuid|pbk|sid)=)[^&[:space:]]+#\1***#g; s#(subscription_url[= ])[^[:space:]]+#\1***#g'; }
+		model=$(cat /tmp/sysinfo/model 2>/dev/null || cat /proc/device-tree/model 2>/dev/null | tr -d '\0')
+		fw=$(sed -n "s/^DISTRIB_DESCRIPTION='\(.*\)'/\1/p" /etc/openwrt_release 2>/dev/null)
+		pwv=$(opkg status luci-app-passwall2 2>/dev/null | sed -n 's/^Version: //p' | head -1)
+		[ -n "$pwv" ] || pwv=$(apk info -v luci-app-passwall2 2>/dev/null | head -1)
+		xrv=$(xray version 2>/dev/null | head -1)
+		sbv=$(sing-box version 2>/dev/null | head -1)
+		wan_ip=""; gw=""
+		if command -v ubus >/dev/null 2>&1; then
+			wan_json=$(ubus call network.interface.wan status 2>/dev/null)
+			wan_ip=$(printf '%s' "$wan_json" | sed -n 's/.*"address": *"\([0-9.]*\)".*/\1/p' | head -1)
+			gw=$(printf '%s' "$wan_json" | sed -n 's/.*"nexthop": *"\([0-9.]*\)".*/\1/p' | head -1)
+		fi
+		[ -n "$gw" ] || gw=$(ip route 2>/dev/null | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -1)
+		exit_ip=""; [ -n "$TIPPRO_NO_IP" ] || exit_ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
+		ping_gw=""; [ -n "$gw" ] && ping_gw=$(ping_host "$gw")
+		ping_net=""; [ -n "$TIPPRO_NO_IP" ] || ping_net=$(ping_host 1.1.1.1)
+		ncfg=$("$UCI" -q show tippro 2>/dev/null | grep -c '=config$')
+		npw=$("$UCI" -q show tippro 2>/dev/null | grep -c '\.pw_id=')
+		protos=$("$UCI" -q show tippro 2>/dev/null | sed -n "s/^tippro\.[^.]*\.proto='\{0,1\}\([^']*\)'\{0,1\}$/\1/p" | sort | uniq -c | awk '{printf "%s=%s ", $2, $1}')
+		sub_set=no; [ -n "$("$UCI" -q get tippro.main.subscription_url)" ] && sub_set='yes (masked)'
+		self_summary=""
+		has_passwall2 && self_summary="${self_summary}passwall2=ok " || self_summary="${self_summary}passwall2=MISSING "
+		has_xray && self_summary="${self_summary}xray=ok " || self_summary="${self_summary}xray=MISSING "
+		command -v sing-box >/dev/null 2>&1 && self_summary="${self_summary}sing-box=ok " || self_summary="${self_summary}sing-box=MISSING "
+		[ -x "$IMPORT" ] && self_summary="${self_summary}import=ok " || self_summary="${self_summary}import=MISSING "
+		probe=$("$IMPORT" parse 'anytls://pw@probe.example.com:443#probe' 2>/dev/null)
+		case "$probe" in *'"count":1'*) self_summary="${self_summary}anytls_parse=ok";; *) self_summary="${self_summary}anytls_parse=FAILED";; esac
+		report=$(cat <<EOF
+=== TipPro Router diagnostic report for Ana ===
+generated: $(date '+%F %T %Z')
+panel_frontend: ${frontend:-unknown}
+panel_backend: $(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)
+router_model: ${model:-unknown}
+firmware: ${fw:-unknown}
+kernel: $(uname -r 2>/dev/null) arch: $(uname -m 2>/dev/null)
+passwall2_version: ${pwv:-not found}
+xray_version: ${xrv:-not found}
+singbox_version: ${sbv:-not found}
+state: $(cat "$STATE" 2>/dev/null || echo disconnected)
+--- settings (secrets masked) ---
+mode=$("$UCI" -q get tippro.main.mode) selected=$("$UCI" -q get tippro.main.selected) view=$("$UCI" -q get tippro.main.view)
+language=$("$UCI" -q get tippro.main.language) theme=$("$UCI" -q get tippro.main.theme)
+autostart=$("$UCI" -q get tippro.main.autostart) watchdog=$("$UCI" -q get tippro.main.watchdog) iran_direct=$("$UCI" -q get tippro.main.iran_direct)
+update_auto=$("$UCI" -q get tippro.main.update_auto) subscription_url_set=$sub_set
+--- network ---
+wan_ip=${wan_ip:-unknown} gateway=${gw:-unknown} exit_ip=${exit_ip:-unknown}
+ping_gateway_ms=${ping_gw:-fail} ping_1.1.1.1_ms=${ping_net:-fail}
+--- configs (no secrets) ---
+count=${ncfg:-0} with_passwall2_node=${npw:-0} protocols: ${protos:-none}
+--- selftest summary ---
+$self_summary
+--- last user actions in panel ---
+${actions:-none recorded}
+--- recent errors ---
+$(grep -i 'FAILED\|error' "$LOGFILE" 2>/dev/null | tail -n 20 | mask)
+--- recent log ---
+$(tail -n 80 "$LOGFILE" 2>/dev/null | mask)
+=== end of report (no secrets included) ===
+EOF
+)
+		tlog "diagnostic report generated"
+		printf '{"report":"%s"}\n' "$(printf '%s\n' "$report" | awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"\\t"); print $0 "\\n"}')"
 		;;
 	connections)
 		n=0

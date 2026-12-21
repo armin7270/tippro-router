@@ -183,7 +183,7 @@ $TIPPRO_UCI -q set tippro.main.update_auto=1
 # panel status exposes the auto-update result message
 has "وضعیت پنل نتیجه آپدیت را نشان می‌دهد" "$(call status '{}')" 'update_message'
 # upgrade path from installed 1.1.3: its one-click install reaches 1.1.4
-printf '{"tag_name":"v1.1.5-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v1.1.5-r1/luci-app-tippro_1.1.5-r1_all.ipk"}]}' > "$MOCKGH"
+printf '{"tag_name":"v1.1.5-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v1.1.5-r1/luci-app-tippro_1.1.7-r1_all.ipk"}]}' > "$MOCKGH"
 echo '1.1.3-r1' > $T/version
 has "مسیر آپدیت از 1.1.3 نصب‌شده" "$(sh $ROOT/tests/fixtures/update-1.1.3.sh install)" '"installed":true'
 ok "از 1.1.3 به 1.1.4 رسید" "$(cat $T/version)" "1.1.5-r1"
@@ -195,7 +195,7 @@ touch $T/rootfs/etc/init.d/tippro $T/rootfs/usr/libexec/rpcd/tippro
 python3 - "$ROOT" "$T" <<'PYEOF'
 import gzip, io, sys, tarfile
 root, t = sys.argv[1], sys.argv[2]
-ipk = open(f"{root}/dist/luci-app-tippro_1.1.5-r1_all.ipk","rb").read()
+ipk = open(f"{root}/dist/luci-app-tippro_1.1.7-r1_all.ipk","rb").read()
 outer = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk)))
 ctl = outer.extractfile("./control.tar.gz").read()
 inner = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ctl)))
@@ -258,7 +258,7 @@ python3 $ROOT/build-packages.py >/dev/null
 python3 - "$ROOT" <<'PYEOF'
 import gzip, io, sys, tarfile
 root = sys.argv[1]
-ipk = open(f"{root}/dist/luci-app-tippro_1.1.5-r1_all.ipk","rb").read()
+ipk = open(f"{root}/dist/luci-app-tippro_1.1.7-r1_all.ipk","rb").read()
 outer = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk)))
 data = tarfile.open(fileobj=io.BytesIO(gzip.decompress(outer.extractfile("./data.tar.gz").read())))
 modes = {m.name: m.mode for m in data.getmembers()}
@@ -273,4 +273,20 @@ PYEOF
 ok "ipk: بیت اجرایی + jsQR + سیگنال rpcd در postinst" "$?" "0"
 
 echo "---- PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" = 0 ]
+
+# --- 1.1.7: diagnostic report, secrets masked ---
+$TIPPRO_UCI -q set 'tippro.main.subscription_url=https://panel.example.com/sub/SECRETTOKEN123'
+$TIPPRO_UCI -q set 'tippro.cfgx=config'; $TIPPRO_UCI -q set 'tippro.cfgx.proto=anytls'
+$TIPPRO_UCI -q set 'tippro.cfgx.link=anytls://SECRETPASS@at.example.com:37200#x'
+echo "$(date '+%F %T') tippro import FAILED fetch_failed https://user:SECRETPASS@panel.example.com/sub?token=SECRETTOKEN123" >> "$TIPPRO_LOG"
+DIAG=$(call diagnostic '{"actions":"2026-12-21T00:00:00Z call config_add\n2026-12-21T00:00:01Z config_add -> ERROR no_valid_links","frontend":"1.1.7-r1"}')
+has "گزارش تشخیصی ساخته شد" "$DIAG" 'diagnostic report for Ana'
+has "گزارش نسخه پنل و بک‌اند دارد" "$DIAG" 'panel_frontend: 1.1.7-r1'
+has "گزارش شبکه و خودآزمایی دارد" "$DIAG" 'selftest summary'
+has "گزارش اقدام کاربر و نقطه گیر دارد" "$DIAG" 'no_valid_links'
+has "گزارش تعداد و پروتکل کانفیگ دارد" "$DIAG" 'protocols:'
+case "$DIAG" in *SECRETTOKEN123*|*SECRETPASS*) FAIL=$((FAIL+1)); echo "❌ راز در گزارش تشخیصی نشت کرد";; *) PASS=$((PASS+1)); echo "✅ هیچ رازی در گزارش تشخیصی نیست";; esac
+ok "گزارش تشخیصی JSON سالم" "$(printf '%s' "$DIAG" | python3 -c 'import json,sys; r=json.load(sys.stdin)["report"]; print("kernel:" in r and "recent log" in r)')" "True"
+echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]
