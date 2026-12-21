@@ -201,6 +201,11 @@ echo '1.1.5-r1' > $T/version
 out=$(MOCKGH=/nonexistent sh $TIPPRO_UPDATE auto); rc=$?
 has "خطای شبکه پیام فارسی دارد" "$out" 'بررسی آپدیت ناموفق بود'
 ok "خطای شبکه کد خروج غیرصفر" "$([ $rc -ne 0 ] && echo 1)" "1"
+# atom fallback: API unreachable/empty -> releases.atom still finds update
+printf '<feed><entry><id>tag:github.com,2008:Repository/1/v9.9.9-r1</id><link href="https://github.com/armin7270/tippro-router/releases/tag/v9.9.9-r1"/></entry></feed>' > "$MOCKFETCH"
+echo '1.1.5-r1' > $T/version
+has "فالبک atom وقتی API جواب نمی‌دهد" "$(MOCKGH=/nonexistent sh $TIPPRO_UPDATE check)" '"update_available":1'
+has "فاصله بررسی خودکار حداکثر یک ساعت" "$(cat $PKG/root/usr/share/tippro/update-loop.sh)" 'hours=1'
 # background loop: toggle on installs by itself, toggle off is a no-op
 printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
 echo '1.1.5-r1' > $T/version; $TIPPRO_UCI -q set tippro.main.update_auto=1
@@ -581,7 +586,7 @@ has "واردات ناهمزمان در فرانت پول می‌شود" "$(cat 
 
 # --- 1.2.0: dirty-log diagnostic JSON + current server in status ---
 printf 'dirty \001\002\377\376 log \303\050 bad \355\240\200 surrogate "quoted" \\ back\n' >> "$TIPPRO_LOG"
-DIAGDIRTY=$(call diagnostic '{"actions":"call \"diagnostic\" \nsecond line","frontend":"1.2.1-r1"}')
+DIAGDIRTY=$(call diagnostic '{"actions":"call \"diagnostic\" \nsecond line","frontend":"1.2.2-r1"}')
 printf '%s' "$DIAGDIRTY" > "$T/diag-dirty.json"
 if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); r=d['report']; assert 'diagnostic report for Ana' in r and 'dirty' in r and 'quoted' in r; assert all(ord(c)>=32 or c in '\n\t' for c in r)" "$T/diag-dirty.json" 2>/dev/null; then
   PASS=$((PASS+1)); echo "✅ گزارش تشخیصی با لاگ کثیف JSON معتبر و غیرخالی است"
@@ -597,7 +602,7 @@ has "وضعیت سرور فعلی را دارد" "$STCUR" '"current_id":"'
 has "سرور فعلی پینگ دارد" "$STCUR" '"current_ping":86'
 echo disconnected > "$TIPPRO_STATE"
 has "در حالت قطع سرور فعلی خالی و صادقانه است" "$(call status '{}')" '"current_id":""'
-has "نسخه فرانت 1.2.1 در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" "TP_FRONTEND = '1.2.1-r1'"
+has "نسخه فرانت 1.2.2 در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" "TP_FRONTEND = '1.2.2-r1'"
 has "طراحی استیچ خاکستری روشن در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" '#E4E6EB'
 has "طراحی استیچ زغالی تیره در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" '#16181D'
 has "پنل تمام‌صفحه است و قاب LuCI آن را قاب نمی‌کند" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" 'position:fixed;inset:0'

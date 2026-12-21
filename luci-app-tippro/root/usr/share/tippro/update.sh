@@ -33,32 +33,53 @@ fetch() {
 		if [ -n "$2" ]; then "$TIPPRO_FETCH" "$1" > "$2"; else "$TIPPRO_FETCH" "$1"; fi
 		return $?
 	fi
-	if command -v curl >/dev/null 2>&1; then
-		if [ -n "$2" ]; then curl -fsSL --max-time 60 -A 'TipPro-Router' -o "$2" "$1" 2>/dev/null
-		else curl -fsSL --max-time 20 -A 'TipPro-Router' -H 'Accept: application/vnd.github+json' "$1" 2>/dev/null; fi
-		return $?
-	fi
-	if command -v uclient-fetch >/dev/null 2>&1; then
-		if [ -n "$2" ]; then uclient-fetch -q -T 60 -O "$2" "$1" 2>/dev/null
-		else uclient-fetch -q -T 20 -O - "$1" 2>/dev/null; fi
-		return $?
-	fi
-	if [ -n "$2" ]; then wget -q -T 60 -O "$2" "$1" 2>/dev/null
-	else wget -q -T 20 -O - "$1" 2>/dev/null; fi
+	# Try every TLS-capable fetcher in turn: on Kwrt curl may exist but
+	# fail (DNS/CA/IPv6) while uclient-fetch works, and vice versa.
+	# 1.2.0 never arrived partly because one failed fetcher meant no check.
+	local rc=1 tool
+	for tool in curl uclient-fetch wget; do
+		command -v "$tool" >/dev/null 2>&1 || continue
+		case "$tool" in
+		curl)
+			if [ -n "$2" ]; then curl -fsSL --max-time 60 -A 'TipPro-Router' -o "$2" "$1" 2>>"$LOG"
+			else curl -fsSL --max-time 20 -A 'TipPro-Router' -H 'Accept: application/vnd.github+json' "$1" 2>>"$LOG"; fi ;;
+		uclient-fetch)
+			if [ -n "$2" ]; then uclient-fetch -q -T 60 -O "$2" "$1" 2>>"$LOG"
+			else uclient-fetch -q -T 20 -O - "$1" 2>>"$LOG"; fi ;;
+		wget)
+			if [ -n "$2" ]; then wget -q -T 60 -O "$2" "$1" 2>>"$LOG"
+			else wget -q -T 20 -O - "$1" 2>>"$LOG"; fi ;;
+		esac
+		rc=$?
+		[ "$rc" = 0 ] && return 0
+		log "fetch via $tool failed (rc=$rc): $1"
+		[ -n "$2" ] && rm -f "$2"
+	done
+	return $rc
 }
 
 fetch_latest() {
 	# Sets LATEST, APK_URL, IPK_URL; returns non-zero on failure.
 	local json
-	json=$(fetch "$API" "") || return 1
-	[ -n "$json" ] || return 1
-	LATEST=$(printf '%s' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
-	LATEST=${LATEST#v}
-	APK_URL=$(printf '%s' "$json" | tr ',' '\n' | \
-		sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\.apk\)".*/\1/p' | head -1)
-	IPK_URL=$(printf '%s' "$json" | tr ',' '\n' | \
-		sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\.ipk\)".*/\1/p' | head -1)
-	[ -n "$LATEST" ] || return 1
+	json=$(fetch "$API" "") && [ -n "$json" ] && {
+		LATEST=$(printf '%s' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+		LATEST=${LATEST#v}
+		APK_URL=$(printf '%s' "$json" | tr ',' '\n' | \
+			sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\.apk\)".*/\1/p' | head -1)
+		IPK_URL=$(printf '%s' "$json" | tr ',' '\n' | \
+			sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\.ipk\)".*/\1/p' | head -1)
+	}
+	if [ -z "$LATEST" ]; then
+		# Fallback: releases.atom (no API rate limit, different host path).
+		# Asset names are deterministic, so URLs can be constructed.
+		local atom
+		atom=$(fetch "https://github.com/$REPO/releases.atom" "") || return 1
+		LATEST=$(printf '%s' "$atom" | sed -n 's|.*releases/tag/v\([0-9][^<"]*\).*|\1|p' | head -1)
+		[ -n "$LATEST" ] || return 1
+		log "latest via atom fallback: $LATEST"
+		APK_URL="https://github.com/$REPO/releases/download/v$LATEST/luci-app-tippro_${LATEST}_all.apk"
+		IPK_URL="https://github.com/$REPO/releases/download/v$LATEST/luci-app-tippro_${LATEST}_all.ipk"
+	fi
 	# Safety: only this repo's release assets.
 	case "$APK_URL" in ""|"https://github.com/$REPO/releases/download/"*) ;; *) APK_URL="" ;; esac
 	case "$IPK_URL" in ""|"https://github.com/$REPO/releases/download/"*) ;; *) IPK_URL="" ;; esac

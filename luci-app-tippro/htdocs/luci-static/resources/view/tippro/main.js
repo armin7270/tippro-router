@@ -4,7 +4,7 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.2.1-r1';
+var TP_FRONTEND = '1.2.2-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 var TP_ACTIONS = [];
 function tpNote(what) {
@@ -49,7 +49,7 @@ var I18N = {
 		viewColumn:'ستونی', viewGrid:'مربعی', lastUpdate:'آخرین به‌روزرسانی', domains:'دامنه',
 		panelUpdate:'به‌روزرسانی پنل', currentVersion:'نسخه فعلی', checkUpdate:'بررسی آپدیت', checking:'در حال بررسی…',
 		upToDate:'پنل به‌روز است', newVersion:'نسخه تازه آماده است', installUpdate:'دانلود و نصب', installing:'در حال نصب…',
-		updateAuto:'آپدیت خودکار پنل', updateAutoDesc:'در پس‌زمینه هر ۶ ساعت آخرین نسخه را از GitHub چک می‌کند و اگر تازه‌تر بود خودش دانلود و نصب می‌کند؛ نتیجه در همین بخش و لاگ زنده دیده می‌شود.',
+		updateAuto:'آپدیت خودکار پنل', updateAutoDesc:'در پس‌زمینه هر ساعت آخرین نسخه را از GitHub چک می‌کند و اگر تازه‌تر بود خودش دانلود و نصب می‌کند؛ نتیجه در همین بخش و لاگ زنده دیده می‌شود.',
 		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
 		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
 		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
@@ -70,7 +70,7 @@ var I18N = {
 		viewColumn:'Column', viewGrid:'Grid', lastUpdate:'Last update', domains:'domains',
 		panelUpdate:'Panel update', currentVersion:'Current version', checkUpdate:'Check for update', checking:'Checking…',
 		upToDate:'Panel is up to date', newVersion:'New version available', installUpdate:'Download & install', installing:'Installing…',
-		updateAuto:'Automatic panel update', updateAutoDesc:'Checks GitHub every 6h in the background and downloads & installs a newer version by itself; the result shows here and in the live log.',
+		updateAuto:'Automatic panel update', updateAutoDesc:'Checks GitHub every hour in the background and downloads & installs a newer version by itself; the result shows here and in the live log.',
 		updateFailed:'Update check failed; check the router internet.',
 		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
 		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
@@ -84,7 +84,7 @@ var CSS = `
 --shadow:0 18px 42px rgba(24,27,32,.14),0 4px 14px rgba(24,27,32,.08),inset 0 1px 0 rgba(255,255,255,.55);
 --btn:0 10px 22px rgba(37,99,235,.35),inset 0 1px 0 rgba(255,255,255,.5),inset 0 -3px 7px rgba(0,74,198,.35);
 font-family:Vazirmatn,system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;color:var(--text);
-box-sizing:border-box;position:fixed;inset:0;z-index:10000;overflow-y:auto;overflow-x:hidden;
+box-sizing:border-box;position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw;height:100dvh;z-index:2147483000!important;overflow-y:auto;overflow-x:hidden;
 margin:0;padding:0;max-width:none;border-radius:0;
 background:radial-gradient(900px 520px at 50% -140px,rgba(37,99,235,.16),transparent 65%),linear-gradient(180deg,var(--bg),var(--bg2))}
 .tp.dark{--bg:#16181D;--bg2:#111317;--card:rgba(29,32,38,.85);--card2:#1D2026;--inset:#121418;
@@ -92,7 +92,7 @@ background:radial-gradient(900px 520px at 50% -140px,rgba(37,99,235,.16),transpa
 --border:rgba(255,255,255,.09);
 --shadow:0 18px 42px rgba(0,0,0,.5),0 4px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
 .tp *{box-sizing:border-box}
-/* 1.2.1: full-viewport takeover — LuCI/Kwrt sidebar+blue header must not frame the panel (Armin photo 2026-12-21). */
+/* 1.2.2: root is reparented to <body> (see mount) — Kwrt theme wrapper offsets/clips fixed descendants, so CSS alone never covered its sidebar (Armin screenshot 2026-12-21). */
 .tp button,.tp input,.tp select,.tp textarea{font-family:inherit}
 .tp button{cursor:pointer}
 .tp .app{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;max-width:1400px;margin:0 auto;padding:18px}
@@ -288,6 +288,32 @@ return view.extend({
 		var root = E('div', { 'class': 'tp' + (theme === 'dark' ? ' dark' : '') });
 		root.appendChild(E('style', {}, [CSS]));
 		var body = E('div'); root.appendChild(body);
+		/* True fullscreen: Kwrt's LuCI wrapper creates a containing block
+		   (transform/offset) that shifted/clipped this fixed root under its
+		   sidebar in 1.2.1. Move root to <body> so inset:0 is the viewport,
+		   return a placeholder to LuCI, and self-remove on SPA navigation. */
+		function mount() {
+			if (typeof document === 'undefined' || !document.body || !document.body.appendChild) return root;
+			var old = document.getElementById && document.getElementById('tippro-root');
+			if (old && old !== root && old.parentNode) old.parentNode.removeChild(old);
+			root.id = 'tippro-root';
+			var de = document.documentElement, prevHtml = de ? de.style.overflow : '', prevBody = document.body.style.overflow;
+			if (de) { de.style.overflow = 'hidden'; }
+			document.body.style.overflow = 'hidden';
+			document.body.appendChild(root);
+			var ph = E('div', { 'class': 'tippro-placeholder' });
+			var iv = setInterval(function() {
+				/* LuCI SPA navigation removes the placeholder we returned. */
+				var onPage = !document.contains || document.contains(ph);
+				if (!onPage) {
+					clearInterval(iv);
+					if (root.parentNode) root.parentNode.removeChild(root);
+					if (de) de.style.overflow = prevHtml;
+					document.body.style.overflow = prevBody;
+				}
+			}, 500);
+			return ph;
+		}
 
 		function t() { return I18N[lang]; }
 		function seg(options, current, fn) {
@@ -432,6 +458,17 @@ return view.extend({
 						}))
 					])
 				]);
+				if (status.update_available) {
+					var updBtn = E('button', { 'class': 'act', click: function() {
+						updBtn.textContent = t().installing; updBtn.disabled = true;
+						call('update_install').then(function(r) {
+							if (r && r.installed) setTimeout(function(){ location.replace(location.pathname + '?tpv=' + encodeURIComponent(r.current) + '&t=' + Date.now()); }, 600);
+							else { ui.addNotification(null, E('p', {}, [t().updateFailed])); draw(); }
+						});
+					} }, [t().installUpdate]);
+					main.appendChild(E('div', { 'class': 'warn', style: 'display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap' },
+						[E('span', {}, [t().newVersion + ': ' + status.update_latest]), updBtn]));
+				}
 				main.appendChild(page);
 			}
 			if (tab === 'configs') main.appendChild(configsCard());
@@ -830,10 +867,18 @@ return view.extend({
 				E('p', {}, [t().backendDead]),
 				E('button', { 'class': 'act', click: function(){ location.reload(); } }, [t().retry])
 			]));
-			return root;
+			return mount();
 		}
 		draw();
-		return root;
+		/* Opening the panel checks for a new release if the last check is
+		   stale (>15 min), so an update never waits for the hourly loop. */
+		var checkedAt = parseInt(status.update_checked_at || '0', 10);
+		if (!status.backend_dead && (!checkedAt || Date.now() / 1000 - checkedAt > 900)) {
+			call('update_check').then(function(r) {
+				if (r && r.ok) { status.update_latest = r.latest; status.update_available = r.update_available; status.update_message = r.message_fa; status.update_checked_at = String(Math.floor(Date.now() / 1000)); if (r.update_available) draw(); }
+			}).catch(function() {});
+		}
+		return mount();
 	},
 	handleSaveApply: null, handleSave: null, handleReset: null
 });

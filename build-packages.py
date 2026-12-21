@@ -5,7 +5,7 @@ import io, os, tarfile, gzip, hashlib, time
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.2.1-r1"
+VERSION = "1.2.2-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",

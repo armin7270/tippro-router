@@ -25,7 +25,9 @@ fi
 
 auto=$("$UCI" -q get tippro.main.update_auto)
 hours=$("$UCI" -q get tippro.main.update_check_hours)
-[ -n "$hours" ] && [ "$hours" -gt 0 ] 2>/dev/null || hours=6
+[ -n "$hours" ] && [ "$hours" -gt 0 ] 2>/dev/null || hours=1
+# Cap at 1h: a 6h sleep meant 1.2.0 (released mid-interval) never arrived.
+[ "$hours" -gt 1 ] && hours=1
 
 wait_s=$((hours * 3600))
 if [ "$auto" != "0" ]; then
