@@ -2,12 +2,12 @@
 # TipPro rpcd backend. Methods exposed to LuCI via ubus object "tippro".
 # Honest failure codes: passwall2_missing / xray_missing when backend absent.
 UCI=${TIPPRO_UCI:-uci}
-PW_INIT=${TIPPRO_PW_INIT:-"$PW_INIT"}
-STATE=${TIPPRO_STATE:-"$STATE"}
-IMPORT=${TIPPRO_IMPORT:-"$IMPORT"}
-UPDATE=${TIPPRO_UPDATE:-"$UPDATE"}
-IRAN=${TIPPRO_IRAN:-"$IRAN"}
-DEVICE_ACTION=${TIPPRO_DEVICE_ACTION:-"$DEVICE_ACTION"}
+PW_INIT=${TIPPRO_PW_INIT:-/etc/init.d/passwall2}
+STATE=${TIPPRO_STATE:-/tmp/tippro.state}
+IMPORT=${TIPPRO_IMPORT:-/usr/share/tippro/import.sh}
+UPDATE=${TIPPRO_UPDATE:-/usr/share/tippro/update.sh}
+IRAN=${TIPPRO_IRAN:-/usr/share/tippro/iran-update.sh}
+DEVICE_ACTION=${TIPPRO_DEVICE_ACTION:-/usr/share/tippro/device-action.sh}
 LEASES=${TIPPRO_LEASES:-/tmp/dhcp.leases}
 LOGFILE=${TIPPRO_LOG:-/tmp/tippro.log}
 
@@ -56,16 +56,19 @@ call)
 		pw=0; has_passwall2 && pw=1
 		xr=0; has_xray && xr=1
 		ip=""; [ -n "$TIPPRO_NO_IP" ] || ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
-		upd_latest=$(sed -n 's/.*"latest":"\([^"]*\)".*/\1/p' /tmp/tippro-update.json 2>/dev/null)
-		upd_avail=$(sed -n 's/.*"update_available":\([0-9]*\).*/\1/p' /tmp/tippro-update.json 2>/dev/null)
-		printf '{"state":"%s","passwall2":%s,"xray":%s,"exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"language":"%s","theme":"%s"}\n' \
+		upd_cache=${TIPPRO_UPDATE_CACHE:-/tmp/tippro-update.json}
+		upd_latest=$(sed -n 's/.*"latest":"\([^"]*\)".*/\1/p' "$upd_cache" 2>/dev/null)
+		upd_avail=$(sed -n 's/.*"update_available":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
+		upd_msg=$(sed -n 's/.*"message_fa":"\([^"]*\)".*/\1/p' "$upd_cache" 2>/dev/null)
+		upd_at=$(sed -n 's/.*"checked_at":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
+		printf '{"state":"%s","passwall2":%s,"xray":%s,"exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"update_message":"%s","update_checked_at":"%s","language":"%s","theme":"%s"}\n' \
 			"$state" "$pw" "$xr" "$(json_escape "$ip")" \
 			"$("$UCI" -q get tippro.main.mode)" "$("$UCI" -q get tippro.main.selected)" \
 			"$("$UCI" -q get tippro.main.autostart)" "$("$UCI" -q get tippro.main.watchdog)" \
 			"$("$UCI" -q get tippro.main.iran_direct)" "$(cat "${TIPPRO_IRAN_AT:-/usr/share/tippro/iran-updated.at}" 2>/dev/null)" \
 			"$(wc -l < "${TIPPRO_IRAN_OUT:-/usr/share/tippro/iran-domains.txt}" 2>/dev/null || echo 0)" \
 			"$(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)" "$("$UCI" -q get tippro.main.update_auto)" \
-			"$upd_latest" "${upd_avail:-0}" "$("$UCI" -q get tippro.main.language)" "$("$UCI" -q get tippro.main.theme)"
+			"$upd_latest" "${upd_avail:-0}" "$(json_escape "$upd_msg")" "$upd_at" "$("$UCI" -q get tippro.main.language)" "$("$UCI" -q get tippro.main.theme)"
 		;;
 	configs) printf '{"configs":%s}\n' "$(list_configs)" ;;
 	ping)
@@ -143,6 +146,11 @@ call)
 		val=$(printf '%s' "$input" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
 		case "$key" in language|theme|mode|view|iran_direct|iran_auto_update|autostart|watchdog|update_auto|update_check_hours)
 			"$UCI" -q set "tippro.main.$key=$val"; "$UCI" -q commit tippro
+			# Turning auto-update on starts a check+install right away,
+			# in the background; result lands in panel status + log.
+			if [ "$key" = update_auto ] && [ "$val" != 0 ]; then
+				( "$UPDATE" auto >> "$LOGFILE" 2>&1 & ) 2>/dev/null
+			fi
 			printf '{"ok":true}\n' ;;
 		*) printf '{"ok":false,"error":"bad_key"}\n' ;;
 		esac

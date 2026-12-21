@@ -5,7 +5,7 @@ import io, os, tarfile, gzip, hashlib
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.1.3-r1"
+VERSION = "1.1.4-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
@@ -67,11 +67,32 @@ depend = rpcd
 # during Configuring. Enable via rc.d symlinks only; rpcd picks up
 # the new acl/menu on its own, LuCI cache is cleared below.
 post_install = b"""#!/bin/sh
-chmod +x /usr/libexec/rpcd/tippro /etc/init.d/tippro /usr/share/tippro/*.sh
-mkdir -p /etc/rc.d
-ln -sf ../init.d/tippro /etc/rc.d/S99tippro
-ln -sf ../init.d/tippro /etc/rc.d/K10tippro
+# TIPPRO_ROOT is empty on the router; tests point it at a fake rootfs.
+R=${TIPPRO_ROOT:-}
+chmod +x $R/usr/libexec/rpcd/tippro $R/etc/init.d/tippro $R/usr/share/tippro/*.sh 2>/dev/null
+mkdir -p $R/etc/rc.d
+ln -sf ../init.d/tippro $R/etc/rc.d/S99tippro
+ln -sf ../init.d/tippro $R/etc/rc.d/K10tippro
 rm -f /tmp/luci-indexcache*
+# Auto-update defaults ON. An existing config (conffile) keeps the
+# user's toggle; only a missing option is filled in. Plain uci here
+# is safe -- the Kwrt shift error came from invoking init.d scripts.
+if command -v uci >/dev/null 2>&1; then
+	[ -n "$(uci -q get tippro.main.update_auto)" ] || uci -q set tippro.main.update_auto=1
+	[ -n "$(uci -q get tippro.main.update_check_hours)" ] || uci -q set tippro.main.update_check_hours=6
+	uci -q commit tippro
+fi
+# Start the background auto-update loop NOW (not only after reboot,
+# not only when the panel is open). The loop is single-instance, so
+# this is a no-op when procd/an older loop already runs it; after an
+# auto-install the running loop exec-reloads the new code itself.
+if [ -z "$TIPPRO_POSTINST_NOSTART" ]; then
+	if command -v setsid >/dev/null 2>&1; then
+		setsid /bin/sh $R/usr/share/tippro/update-loop.sh >/dev/null 2>&1 &
+	else
+		nohup /bin/sh $R/usr/share/tippro/update-loop.sh >/dev/null 2>&1 &
+	fi
+fi
 exit 0
 """
 apk_members = [(".PKGINFO", pkginfo, 0o644), (".post-install", post_install, 0o755)] + \

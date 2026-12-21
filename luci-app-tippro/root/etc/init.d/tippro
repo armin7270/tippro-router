@@ -16,7 +16,9 @@ start_service() {
 	procd_set_param stderr 0
 	procd_close_instance
 
-	# Periodic in-panel update check (check only, install is one-click).
+	# Periodic automatic update: checks GitHub and installs a newer
+	# release by itself when the toggle is on (default). Runs from
+	# boot; postinst also starts it right after install.
 	procd_open_instance updater
 	procd_set_param command /bin/sh /usr/share/tippro/update-loop.sh
 	procd_set_param respawn 3600 5 0

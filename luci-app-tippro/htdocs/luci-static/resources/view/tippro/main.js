@@ -26,7 +26,7 @@ var I18N = {
 		viewColumn:'ستونی', viewGrid:'مربعی', lastUpdate:'آخرین به‌روزرسانی', domains:'دامنه',
 		panelUpdate:'به‌روزرسانی پنل', currentVersion:'نسخه فعلی', checkUpdate:'بررسی آپدیت', checking:'در حال بررسی…',
 		upToDate:'پنل به‌روز است', newVersion:'نسخه تازه آماده است', installUpdate:'دانلود و نصب', installing:'در حال نصب…',
-		updateAuto:'بررسی خودکار آپدیت', updateAutoDesc:'هر ۲۴ ساعت آخرین نسخه را از GitHub چک می‌کند؛ نصب با یک کلیک خودت است.',
+		updateAuto:'آپدیت خودکار پنل', updateAutoDesc:'در پس‌زمینه هر ۶ ساعت آخرین نسخه را از GitHub چک می‌کند و اگر تازه‌تر بود خودش دانلود و نصب می‌کند؛ نتیجه در همین بخش و لاگ زنده دیده می‌شود.',
 		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
 		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
 		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
@@ -47,7 +47,7 @@ var I18N = {
 		viewColumn:'Column', viewGrid:'Grid', lastUpdate:'Last update', domains:'domains',
 		panelUpdate:'Panel update', currentVersion:'Current version', checkUpdate:'Check for update', checking:'Checking…',
 		upToDate:'Panel is up to date', newVersion:'New version available', installUpdate:'Download & install', installing:'Installing…',
-		updateAuto:'Automatic update check', updateAutoDesc:'Checks GitHub every 24h for the latest version; install stays one click.',
+		updateAuto:'Automatic panel update', updateAutoDesc:'Checks GitHub every 6h in the background and downloads & installs a newer version by itself; the result shows here and in the live log.',
 		updateFailed:'Update check failed; check the router internet.',
 		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
 		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
@@ -252,7 +252,8 @@ return view.extend({
 		function updateRow() {
 			var info = E('span', { 'class': 'muted' }, [
 				t().currentVersion + ': ' + (status.version || '—') +
-				(status.update_available ? ' · ' + t().newVersion + ': ' + status.update_latest : '')
+				(status.update_available ? ' · ' + t().newVersion + ': ' + status.update_latest : '') +
+				(status.update_message ? ' · ' + status.update_message : '')
 			]);
 			var checkBtn = E('button', { 'class': 'ghost', click: function() {
 				checkBtn.textContent = t().checking; checkBtn.disabled = true;

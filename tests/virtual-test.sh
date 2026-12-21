@@ -73,7 +73,7 @@ export TIPPRO_UPDATE=$PKG/root/usr/share/tippro/update.sh
 export TIPPRO_IRAN=$PKG/root/usr/share/tippro/iran-update.sh
 export TIPPRO_DEVICE_ACTION=$PKG/root/usr/share/tippro/device-action.sh
 export TIPPRO_PW_PRESENT=1 TIPPRO_NO_IP=1 TIPPRO_IRAN_OUT=$T/iran.txt TIPPRO_VERSION_FILE=$T/version
- echo 1.1.3-r1 > $T/version; printf 'a.ir
+ echo 1.1.4-r1 > $T/version; printf 'a.ir
 ' > $T/iran.txt
  export PATH=$T/bin:$PATH
 touch "$MOCKDB" "$MOCKLOG" "$MOCKNFT" "$TIPPRO_SUBSCRIBE_LUA"
@@ -140,8 +140,71 @@ has "به‌روزرسانی فهرست ایران" "$(TIPPRO_IRAN_OUT=$T/iran.t
 
 # updater check (mock GitHub)
 printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
-echo '1.1.3-r1' > $T/version
+echo '1.1.4-r1' > $T/version
 has "بررسی آپدیت درون پنل" "$(TIPPRO_VERSION_FILE=$T/version TIPPRO_UPDATE_CACHE=$T/upd.json sh $TIPPRO_UPDATE check)" '"update_available":1'
+
+
+# --- automatic updater: newer / equal / network failure / install ---
+cat > "$T/bin/opkg" <<'EOF'
+#!/bin/sh
+# mock opkg install <file>: record call, bump version file like real pkg
+echo "opkg $*" >> "$MOCKLOG"
+v=$(printf '%s' "$2" | sed -n 's/.*luci-app-tippro_\([0-9.]*-r[0-9]*\)_all.*/\1/p')
+[ -n "$v" ] && echo "$v" > "$TIPPRO_VERSION_FILE"
+exit 0
+EOF
+chmod +x "$T/bin/opkg"
+export TIPPRO_OPKG=$T/bin/opkg TIPPRO_APK=/nonexistent-apk TIPPRO_UPDATE_CACHE=$T/upd.json
+printf 'fake-ipk-bytes' > "$MOCKFETCH"
+printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
+echo '1.1.4-r1' > $T/version; : > "$MOCKLOG"
+has "آپدیت خودکار نسخه تازه‌تر نصب می‌کند" "$(sh $TIPPRO_UPDATE auto)" '"installed":true'
+ok "نسخه نصب‌شده واقعاً عوض شد" "$(cat $T/version)" "9.9.9-r1"
+has "نتیجه فارسی در کش پنل" "$(cat $T/upd.json)" 'خودکار به نسخه 9.9.9-r1'
+has "نتیجه در لاگ" "$(cat $TIPPRO_LOG)" 'installed 9.9.9-r1'
+# equal version: no reinstall
+: > "$MOCKLOG"
+has "نسخه برابر نصب دوباره نمی‌شود" "$(sh $TIPPRO_UPDATE auto)" '"result":"up_to_date"'
+ok "opkg صدا زده نشد" "$(grep -c opkg $MOCKLOG)" "0"
+# network failure: Persian error in cache + log, non-zero exit
+echo '1.1.4-r1' > $T/version
+out=$(MOCKGH=/nonexistent sh $TIPPRO_UPDATE auto); rc=$?
+has "خطای شبکه پیام فارسی دارد" "$out" 'بررسی آپدیت ناموفق بود'
+ok "خطای شبکه کد خروج غیرصفر" "$([ $rc -ne 0 ] && echo 1)" "1"
+# background loop: toggle on installs by itself, toggle off is a no-op
+printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
+echo '1.1.4-r1' > $T/version; $TIPPRO_UCI -q set tippro.main.update_auto=1
+TIPPRO_UPDATE_LOOP_ONCE=1 TIPPRO_UPDATE_LOOP_LOCK=$T/loop.lock sh $PKG/root/usr/share/tippro/update-loop.sh >/dev/null 2>&1
+ok "حلقه پس‌زمینه با کلید روشن خودش نصب کرد" "$(cat $T/version)" "9.9.9-r1"
+echo '1.1.4-r1' > $T/version; $TIPPRO_UCI -q set tippro.main.update_auto=0
+TIPPRO_UPDATE_LOOP_ONCE=1 TIPPRO_UPDATE_LOOP_LOCK=$T/loop2.lock sh $PKG/root/usr/share/tippro/update-loop.sh >/dev/null 2>&1
+ok "حلقه با کلید خاموش کاری نمی‌کند" "$(cat $T/version)" "1.1.4-r1"
+$TIPPRO_UCI -q set tippro.main.update_auto=1
+# panel status exposes the auto-update result message
+has "وضعیت پنل نتیجه آپدیت را نشان می‌دهد" "$(call status '{}')" 'update_message'
+# upgrade path from installed 1.1.3: its one-click install reaches 1.1.4
+printf '{"tag_name":"v1.1.4-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v1.1.4-r1/luci-app-tippro_1.1.4-r1_all.ipk"}]}' > "$MOCKGH"
+echo '1.1.3-r1' > $T/version
+has "مسیر آپدیت از 1.1.3 نصب‌شده" "$(sh $ROOT/tests/fixtures/update-1.1.3.sh install)" '"installed":true'
+ok "از 1.1.3 به 1.1.4 رسید" "$(cat $T/version)" "1.1.4-r1"
+# postinst: defaults auto-update ON and starts the loop immediately
+python3 $ROOT/build-packages.py >/dev/null
+mkdir -p $T/rootfs/usr/share/tippro $T/rootfs/etc/init.d $T/rootfs/usr/libexec/rpcd
+printf '#!/bin/sh\necho loop-started >> %s\n' "$MOCKLOG" > $T/rootfs/usr/share/tippro/update-loop.sh
+touch $T/rootfs/etc/init.d/tippro $T/rootfs/usr/libexec/rpcd/tippro
+python3 - "$ROOT" "$T" <<'PYEOF'
+import gzip, io, sys, tarfile
+root, t = sys.argv[1], sys.argv[2]
+ipk = open(f"{root}/dist/luci-app-tippro_1.1.4-r1_all.ipk","rb").read()
+outer = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ipk)))
+ctl = outer.extractfile("./control.tar.gz").read()
+inner = tarfile.open(fileobj=io.BytesIO(gzip.decompress(ctl)))
+open(f"{t}/postinst","wb").write(inner.extractfile("./postinst").read())
+PYEOF
+$TIPPRO_UCI -q delete tippro.main.update_auto; : > "$MOCKLOG"
+TIPPRO_ROOT=$T/rootfs PATH=$T/bin:$PATH sh $T/postinst; sleep 1
+ok "postinst آپدیت خودکار را پیش‌فرض روشن می‌کند" "$($TIPPRO_UCI -q get tippro.main.update_auto)" "1"
+has "postinst حلقه آپدیت را همان لحظه استارت می‌زند" "$(cat $MOCKLOG)" 'loop-started'
 
 # watchdog: disconnected user -> no fake connected; tunnel probe fail -> reconnect path
 echo disconnected > "$TIPPRO_STATE"; $TIPPRO_UCI -q set 'passwall2.@global[0].enabled=0'
