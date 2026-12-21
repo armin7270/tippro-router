@@ -391,7 +391,7 @@ cp "$T/db.bak" "$MOCKDB"
 python3 "$ROOT/build-packages.py" >/dev/null
 has "ipk فایل conffiles دارد" "$(python3 -c "
 import tarfile,gzip,io
-d=gzip.decompress(open('$ROOT/dist/luci-app-tippro_1.1.10-r1_all.ipk','rb').read())
+d=gzip.decompress(open('$ROOT/dist/luci-app-tippro_1.1.11-r1_all.ipk','rb').read())
 tf=tarfile.open(fileobj=io.BytesIO(d)); names=tf.getnames()
 ctl=gzip.decompress(tf.extractfile('./control.tar.gz').read())
 ct=tarfile.open(fileobj=io.BytesIO(ctl))
@@ -424,5 +424,37 @@ has "گزارش تست سایت یوتیوب دارد" "$DIAG3" 'www.youtube.com
 has "گزارش کد 403 Muse را ثبت می‌کند" "$DIAG3" 'http=403'
 has "گزارش برای 403 راهنمای صادقانه کانفیگ دیگر می‌دهد" "$DIAG3" 'choose another config/server'
 case "$DIAG3" in *SECRETTOKEN123*|*SECRETPASS*) FAIL=$((FAIL+1)); echo "❌ راز در گزارش تست سایت نشت کرد";; *) PASS=$((PASS+1)); echo "✅ گزارش تست سایت بدون راز است";; esac
+
+# --- 1.1.11: subscription extraction (Armin: only mamy.router showed) ---
+# Existing mirrored anytls config WITHOUT key/link (mamy.router shape)
+# must not block subscription configs on same host:port with other passwords.
+$TIPPRO_UCI -q set 'tippro.mamy=config'; $TIPPRO_UCI -q set 'tippro.mamy.name=mamy.router'
+$TIPPRO_UCI -q set 'tippro.mamy.proto=anytls'; $TIPPRO_UCI -q set 'tippro.mamy.host=data.example.ir'
+$TIPPRO_UCI -q set 'tippro.mamy.port=37200'
+SUB="anytls://pw1@data.example.ir:37200?sni=cloudflare.com&insecure=1#DE-Germany-1
+anytls://pw2@data.example.ir:37200?sni=cloudflare.com&insecure=1#NL-Netherlands-2
+anytls://pw3@data.example.ir:37200?sni=cloudflare.com&insecure=1#mamy.router
+vless://uuid1@data.example.ir:443?security=reality&pbk=K#US-America"
+printf '%s' "$SUB" | base64 -w0 > "$MOCKFETCH"
+OUT=$(sh $TIPPRO_IMPORT url https://panel.example.com/sub/abc)
+has "اشتراک چندکانفیگی هم‌سرور همه استخراج شدند" "$OUT" '"imported":4'
+has "کانفیگ آلمان با پرچم در لیست است" "$(call configs '{}')" '🇩🇪'
+has "نام کشور آلمان در لیست است" "$(call configs '{}')" 'آلمان'
+has "کانفیگ هلند هم نمایش داده می‌شود" "$(call configs '{}')" 'NL-Netherlands-2'
+has "کانفیگ آمریکا هم نمایش داده می‌شود" "$(call configs '{}')" 'US-America'
+# sing-box JSON + clash YAML subscription formats
+printf '%s' '{"outbounds":[{"type":"anytls","tag":"FI-Finland","server":"fi.example.com","server_port":37200,"password":"pw9","tls":{"server_name":"cloudflare.com","insecure":true}},{"type":"vless","tag":"SE-Sweden","server":"se.example.com","server_port":443,"uuid":"uuid9"}]}' > "$MOCKFETCH"
+has "اشتراک sing-box JSON استخراج شد" "$(sh $TIPPRO_IMPORT url https://panel.example.com/sub?flag=sing-box)" '"imported":2'
+printf 'proxies:\n  - name: CH-Switzerland\n    type: anytls\n    server: ch.example.com\n    port: 37200\n    password: pw8\n    sni: cloudflare.com\n' > "$MOCKFETCH"
+has "اشتراک Clash YAML استخراج شد" "$(sh $TIPPRO_IMPORT url https://panel.example.com/sub?flag=clash)" '"imported":1'
+has "پرچم فنلاند از نام کانفیگ" "$(call configs '{}')" '🇫🇮'
+# duplicate import still creates/attaches a missing PassWall2 node
+$TIPPRO_UCI -q set 'tippro.orphan=config'; $TIPPRO_UCI -q set 'tippro.orphan.name=orphan'
+$TIPPRO_UCI -q set 'tippro.orphan.proto=anytls'; $TIPPRO_UCI -q set 'tippro.orphan.host=orphan.example.com'
+$TIPPRO_UCI -q set 'tippro.orphan.port=37200'
+$TIPPRO_UCI -q set 'tippro.orphan.link=anytls://pwo@orphan.example.com:37200?sni=cloudflare.com&insecure=1#orphan'
+$TIPPRO_UCI -q set 'tippro.orphan.key=anytls|orphan.example.com|37200|pwo'
+sh $TIPPRO_IMPORT link 'anytls://pwo@orphan.example.com:37200?sni=cloudflare.com&insecure=1#orphan' >/dev/null
+has "واردات تکراری نود گمشده را می‌سازد و وصل می‌کند" "$($TIPPRO_UCI -q get tippro.orphan.pw_id)" 'node'
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

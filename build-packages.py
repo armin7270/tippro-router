@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Build luci-app-tippro .apk (OpenWrt 25.12, unsigned) + .ipk (24.10) + tarball."""
-import io, os, tarfile, gzip, hashlib
+import io, os, tarfile, gzip, hashlib, time
 
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.1.10-r1"
+VERSION = "1.1.11-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
@@ -31,7 +31,7 @@ def tar_bytes(members):
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tf:
         for name, data, mode in members:
             ti = tarfile.TarInfo(name)
-            ti.size = len(data); ti.mode = mode; ti.mtime = 0; ti.uname = ti.gname = "root"
+            ti.size = len(data); ti.mode = mode; ti.mtime = int(time.time()); ti.uname = ti.gname = "root"
             if name.endswith("/"):
                 ti.type = tarfile.DIRTYPE
             tf.addfile(ti, io.BytesIO(data))
@@ -83,7 +83,8 @@ chmod +x $R/usr/libexec/rpcd/tippro $R/etc/init.d/tippro $R/usr/share/tippro/*.s
 mkdir -p $R/etc/rc.d
 ln -sf ../init.d/tippro $R/etc/rc.d/S99tippro
 ln -sf ../init.d/tippro $R/etc/rc.d/K10tippro
-rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
+rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache /tmp/luci-*cache*
+touch $R/www/luci-static/resources/view/tippro/main.js 2>/dev/null
 # Register the ubus object + ACL with the running rpcd right now.
 killall -HUP rpcd 2>/dev/null
 echo "$(date '+%F %T') tippro postinst: rpcd HUP sent" >> /tmp/tippro.log 2>/dev/null

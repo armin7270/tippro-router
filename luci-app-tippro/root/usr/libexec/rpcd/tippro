@@ -70,10 +70,10 @@ list_configs() {
 		local name proto host port country ping
 		name=$("$UCI" -q get "tippro.$id.name"); proto=$("$UCI" -q get "tippro.$id.proto")
 		host=$("$UCI" -q get "tippro.$id.host"); port=$("$UCI" -q get "tippro.$id.port")
-		country=$("$UCI" -q get "tippro.$id.country"); ping=$("$UCI" -q get "tippro.$id.ping")
-		printf '{"id":"%s","name":"%s","proto":"%s","host":"%s","port":"%s","country":"%s","ping":%s},' \
+		country=$("$UCI" -q get "tippro.$id.country"); cname=$("$UCI" -q get "tippro.$id.country_name"); ping=$("$UCI" -q get "tippro.$id.ping")
+		printf '{"id":"%s","name":"%s","proto":"%s","host":"%s","port":"%s","country":"%s","country_name":"%s","ping":%s},' \
 			"$(json_escape "$id")" "$(json_escape "$name")" "$(json_escape "$proto")" \
-			"$(json_escape "$host")" "$(json_escape "$port")" "$(json_escape "$country")" "${ping:-null}"
+			"$(json_escape "$host")" "$(json_escape "$port")" "$(json_escape "$country")" "$(json_escape "$cname")" "${ping:-null}"
 	done | sed 's/,$//'
 	printf ']'
 }
@@ -196,8 +196,18 @@ call)
 				fi
 			done
 		fi
-		if [ -z "$pw_id" ]; then tlog "connect FAILED node_missing id=$id"; printf '{"ok":false,"error":"node_missing"}\n'; exit 0; fi
 		proto=$("$UCI" -q get "tippro.$id.proto")
+		if [ -z "$pw_id" ]; then
+			case "$proto" in anytls|hysteria2|hy2|tuic)
+				if ! "$CORE" status 2>/dev/null | grep -q "^sing-box source=\(system\|runtime\)"; then
+					echo connecting > "$STATE"
+					tlog "connect: node missing + sing-box missing, downloading core to /tmp in background"
+					( "$CORE" ensure sing-box >> "$LOGFILE" 2>&1; link=$("$UCI" -q get "tippro.$id.link"); [ -n "$link" ] && "$IMPORT" link "$link" >> "$LOGFILE" 2>&1; npw=$("$UCI" -q get "tippro.$id.pw_id"); if [ -n "$npw" ]; then "$APPLY" "$npw" >> "$LOGFILE" 2>&1 && tlog "connect ok after core+node node=$npw" || tlog "connect FAILED core_not_running after core+node"; else tlog "connect FAILED node_missing after core download"; echo disconnected > "$STATE"; fi ) >/dev/null 2>&1 &
+					printf '{"ok":true,"state":"connecting","core_downloading":"sing-box"}\n'; exit 0
+				fi;;
+			esac
+			tlog "connect FAILED node_missing id=$id"; printf '{"ok":false,"error":"node_missing"}\n'; exit 0
+		fi
 		need=""; case "$proto" in anytls|hysteria2|hy2|tuic) need=sing-box;; vless|vmess|trojan|ss) need=xray;; esac
 		if [ -n "$need" ] && ! "$CORE" status 2>/dev/null | grep -q "^$need source=\(system\|runtime\)"; then
 			# Core missing (sing-box could not fit overlay): download

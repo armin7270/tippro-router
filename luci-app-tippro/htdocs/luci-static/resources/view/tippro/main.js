@@ -4,7 +4,7 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.1.10-r1';
+var TP_FRONTEND = '1.1.11-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 var TP_ACTIONS = [];
 function tpNote(what) {
@@ -53,7 +53,7 @@ var I18N = {
 		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
 		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
 		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
-		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', selftest:'خودآزمایی پنل', diag:'گزارش تشخیصی برای آنا', diagDesc:'با یک لمس گزارش کامل (نسخه، روتر، شبکه، خطاها و لاگ) ساخته می‌شود؛ هیچ رمز و لینک اشتراکی داخلش نیست. کپی کن و برای آنا بفرست.', diagMaking:'در حال ساخت گزارش…', diagCopied:'گزارش کپی شد؛ برای آنا بفرست.', diagCopyFail:'کپی خودکار نشد؛ متن انتخاب شد، با Ctrl+C کپی کن.', backendDead:'بک‌اند پنل روی روتر پاسخ نمی‌دهد. روتر را یک بار ری‌بوت کن و دوباره این صفحه را باز کن؛ اگر باز هم همین بود از همین صفحه عکس بفرست.', retry:'تلاش دوباره', pasteHint:'کادر انتخاب شد؛ حالا Ctrl+V را بزن تا لینک بچسبد، بعد ذخیره را بزن.', core:'هسته sing-box (AnyTLS)', coreDesc:'برای کانفیگ‌های AnyTLS لازم است؛ اگر روی روتر نباشد خودش دانلود و نصب می‌شود و بعد هر ری‌بوت خودکار برمی‌گردد.', coreInstall:'نصب / بررسی هسته', coreReady:'آماده است', coreMissing:'هنوز نصب نیست', coreDownloading:'در حال دانلود هسته…', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
+		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', selftest:'خودآزمایی پنل', diag:'گزارش تشخیصی برای آنا', diagDesc:'با یک لمس گزارش کامل (نسخه، روتر، شبکه، خطاها و لاگ) ساخته می‌شود؛ هیچ رمز و لینک اشتراکی داخلش نیست. کپی کن و برای آنا بفرست.', diagMaking:'در حال ساخت گزارش…', diagCopied:'گزارش کپی شد؛ برای آنا بفرست.', diagCopyFail:'کپی خودکار نشد؛ متن انتخاب شد، با Ctrl+C کپی کن.', backendDead:'بک‌اند پنل روی روتر پاسخ نمی‌دهد. روتر را یک بار ری‌بوت کن و دوباره این صفحه را باز کن؛ اگر باز هم همین بود از همین صفحه عکس بفرست.', retry:'تلاش دوباره', pasteHint:'کادر انتخاب شد؛ حالا Ctrl+V را بزن تا لینک بچسبد، بعد ذخیره را بزن.', core:'هسته sing-box (AnyTLS)', coreDesc:'برای کانفیگ‌های AnyTLS لازم است؛ اگر روی روتر نباشد خودش دانلود و نصب می‌شود و بعد هر ری‌بوت خودکار برمی‌گردد.', coreInstall:'نصب / بررسی هسته', coreReady:'آماده است', coreMissing:'هنوز نصب نیست', coreDownloading:'در حال دانلود هسته…', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.', claudeHint:'اگر یوتیوب باز شد ولی Muse خطای 403 داد، آی‌پی خروجی این کانفیگ را خود Muse رد کرده؛ یک کانفیگ یا سرور دیگر انتخاب کن.' },
 	en: { dir:'ltr', connect:'Connect', disconnect:'Disconnect', connecting:'Connecting…', connected:'Connected', disconnected:'Disconnected',
 		auto:'Auto connect', manual:'Manual', fastest:'Fastest', gaming:'Gaming', balance:'Balance',
 		configs:'Configs', devices:'Devices', settings:'Settings', log:'Live log', search:'Search…',
@@ -74,7 +74,7 @@ var I18N = {
 		updateFailed:'Update check failed; check the router internet.',
 		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
 		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
-		qrFail:'QR could not be read; paste the link text manually.', selftest:'Panel self-test', diag:'Diagnostic report for Ana', diagDesc:'One tap builds a full report (versions, router, network, errors, log); no passwords or subscription links inside. Copy and send it to Ana.', diagMaking:'Building report…', diagCopied:'Report copied; send it to Ana.', diagCopyFail:'Auto-copy failed; text selected, copy with Ctrl+C.', backendDead:'Panel backend is not responding on the router. Reboot the router once and reopen this page.', retry:'Retry', pasteHint:'Field focused; press Ctrl+V to paste, then Save.', core:'sing-box core (AnyTLS)', coreDesc:'Required for AnyTLS configs; if missing it downloads and installs itself and returns automatically after every reboot.', coreInstall:'Install / check core', coreReady:'Ready', coreMissing:'Not installed yet', coreDownloading:'Downloading core…', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
+		qrFail:'QR could not be read; paste the link text manually.', selftest:'Panel self-test', diag:'Diagnostic report for Ana', diagDesc:'One tap builds a full report (versions, router, network, errors, log); no passwords or subscription links inside. Copy and send it to Ana.', diagMaking:'Building report…', diagCopied:'Report copied; send it to Ana.', diagCopyFail:'Auto-copy failed; text selected, copy with Ctrl+C.', backendDead:'Panel backend is not responding on the router. Reboot the router once and reopen this page.', retry:'Retry', pasteHint:'Field focused; press Ctrl+V to paste, then Save.', core:'sing-box core (AnyTLS)', coreDesc:'Required for AnyTLS configs; if missing it downloads and installs itself and returns automatically after every reboot.', coreInstall:'Install / check core', coreReady:'Ready', coreMissing:'Not installed yet', coreDownloading:'Downloading core…', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.', claudeHint:'If YouTube opens but Muse returns 403, Muse itself rejected this config exit IP; choose another config/server.' }
 };
 
 var CSS = `
@@ -216,7 +216,7 @@ return view.extend({
 		   once with a version query so UI matches backend. */
 		if (status.version && status.version !== TP_FRONTEND && typeof sessionStorage !== 'undefined' && typeof location !== 'undefined' && !sessionStorage.getItem('tippro-reloaded-' + status.version)) {
 			sessionStorage.setItem('tippro-reloaded-' + status.version, '1');
-			location.replace(location.pathname + '?tpv=' + encodeURIComponent(status.version));
+			location.replace(location.pathname + '?tpv=' + encodeURIComponent(status.version) + '&t=' + Date.now());
 		}
 		var root = E('div', { 'class': 'tp' + (theme === 'dark' ? ' dark' : '') });
 		root.appendChild(E('style', {}, [CSS]));
@@ -301,13 +301,13 @@ return view.extend({
 			function renderList() {
 				list.innerHTML = '';
 				var q = (search.value || '').toLowerCase();
-				var items = configs.filter(function(c){ return !q || (c.name+' '+c.host+' '+c.proto).toLowerCase().indexOf(q) >= 0; });
+				var items = configs.filter(function(c){ return !q || (c.name+' '+c.host+' '+c.proto+' '+(c.country_name||'')).toLowerCase().indexOf(q) >= 0; });
 				var box = E('div', { 'class': viewMode === 'grid' ? 'grid' : '' });
 				items.forEach(function(c) {
 					box.appendChild(E('div', { 'class': 'cfg' + (status.selected === c.id ? ' sel' : '') }, [
 						E('span', { 'class': 'flag' }, [c.country || '🌐']),
 						E('span', { 'class': 'meta' }, [E('b', {}, [c.name || c.host]),
-							E('div', { 'class': 'muted' }, [E('span', { 'class': 'proto' }, [(c.proto || '').toUpperCase()]), ' ' + c.host + ':' + c.port])]),
+							E('div', { 'class': 'muted' }, [E('span', { 'class': 'proto' }, [(c.proto || '').toUpperCase()]), (c.country_name ? ' ' + c.country_name + ' ·' : '') + ' ' + c.host + ':' + c.port])]),
 						E('span', { 'class': 'ping' }, [c.ping != null ? c.ping + ' ms' : '—']),
 						E('span', { 'class': 'acts' }, [
 							E('button', { 'class': 'ghost', click: function(){ call('ping',{id:c.id}).then(function(r){ c.ping=r.ping; renderList(); }); } }, ['Ping']),
@@ -326,7 +326,7 @@ return view.extend({
 				E('span', { 'class': 'spacer' }),
 				E('button', { 'class': 'act', click: addSheet }, ['+ ' + t().add])
 			]));
-			wrap.appendChild(search); wrap.appendChild(list); renderList();
+			wrap.appendChild(search); wrap.appendChild(E('p',{class:'muted'},[t().claudeHint])); wrap.appendChild(list); renderList();
 			return wrap;
 		}
 
@@ -466,7 +466,7 @@ return view.extend({
 				var instBtn = E('button', { 'class': 'act', click: function() {
 					instBtn.textContent = t().installing; instBtn.disabled = true;
 					call('update_install').then(function(r) {
-						if (r && r.installed) { status.version = r.current; status.update_available = 0; }
+						if (r && r.installed) { status.version = r.current; status.update_available = 0; setTimeout(function(){ location.replace(location.pathname + '?tpv=' + encodeURIComponent(r.current) + '&t=' + Date.now()); }, 600); }
 						else ui.addNotification(null, E('p', {}, [t().updateFailed]));
 						draw();
 					});
