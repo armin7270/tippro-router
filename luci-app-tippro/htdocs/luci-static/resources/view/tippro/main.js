@@ -30,7 +30,7 @@ var I18N = {
 		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
 		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
 		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
-		nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
+		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
 	en: { dir:'ltr', connect:'Connect', disconnect:'Disconnect', connecting:'Connecting…', connected:'Connected', disconnected:'Disconnected',
 		auto:'Auto connect', manual:'Manual', fastest:'Fastest', gaming:'Gaming', balance:'Balance',
 		configs:'Configs', devices:'Devices', settings:'Settings', log:'Live log', search:'Search…',
@@ -51,7 +51,7 @@ var I18N = {
 		updateFailed:'Update check failed; check the router internet.',
 		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
 		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
-		nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
+		qrFail:'QR could not be read; paste the link text manually.', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
 };
 
 var CSS = `
@@ -94,8 +94,8 @@ return view.extend({
 	load: function() { return Promise.all([callTippro(), call('configs')]); },
 	render: function(data) {
 		var status = data[0] || {}, configs = (data[1] && data[1].configs) || [];
-		var lang = localStorage.getItem('tippro-lang') || 'fa';
-		var theme = localStorage.getItem('tippro-theme') || 'light';
+		var lang = localStorage.getItem('tippro-lang') || status.language || 'fa';
+		var theme = localStorage.getItem('tippro-theme') || status.theme || 'light';
 		var mode = status.mode || 'fastest', viewMode = 'column', tab = 'connect';
 		var root = E('div', { 'class': 'tp' + (theme === 'dark' ? ' dark' : '') });
 		root.appendChild(E('style', {}, [CSS]));
@@ -169,6 +169,7 @@ return view.extend({
 						E('span', { style: 'flex:1' }, [E('b', {}, [c.name || c.host]), E('div', { 'class': 'muted' }, [c.proto + ' · ' + c.host + ':' + c.port])]),
 						E('span', { 'class': 'ping' }, [c.ping != null ? c.ping + ' ms' : '—']),
 						E('button', { 'class': 'ghost', click: function(){ call('ping',{id:c.id}).then(function(r){ c.ping=r.ping; renderList(); }); } }, ['Ping']),
+						E('button', { 'class': 'ghost', click: function(){ call('config_delete',{id:c.id}).then(function(){ configs=configs.filter(function(x){return x.id!==c.id;}); renderList(); }); } }, ['✕']),
 						E('button', { 'class': 'act', click: function(){ status.selected=c.id; mode='manual'; call('connect',{id:c.id,mode:'manual'}).then(function(){ status.state='connecting'; tab='connect'; draw(); poll(); }); } }, [t().connect])
 					]));
 				});
@@ -191,7 +192,17 @@ return view.extend({
 			var file = E('input', { type: 'file' });
 			file.addEventListener('change', function() {
 				var f = file.files[0]; if (!f) return;
-				f.text().then(function(txt){ cfg.value = txt.trim(); });
+				if (/^image\//.test(f.type)) {
+					if (!('BarcodeDetector' in window)) { ui.addNotification(null, E('p', {}, [t().qrFail])); return; }
+					createImageBitmap(f).then(function(bmp) {
+						return new BarcodeDetector({ formats: ['qr_code'] }).detect(bmp);
+					}).then(function(codes) {
+						if (codes && codes.length) cfg.value = codes[0].rawValue;
+						else ui.addNotification(null, E('p', {}, [t().qrFail]));
+					}).catch(function(){ ui.addNotification(null, E('p', {}, [t().qrFail])); });
+				} else {
+					f.text().then(function(txt){ cfg.value = txt.trim(); });
+				}
 			});
 			ui.showModal(t().addTitle, [
 				E('p', {}, [t().subLink]), sub,
@@ -285,7 +296,7 @@ return view.extend({
 				updateRow(),
 				E('div', { 'class': 'row' }, [
 					E('span', {}, [t().leak]),
-					E('button', { 'class': 'ghost', click: function(){ call('leaktest').then(function(r){ ui.addNotification(null, E('p',{},[t().exitIp+': '+(r.exit_ip||'—')+' · DNS: '+(r.dns||'—')])); }); } }, [t().leak])
+					E('button', { 'class': 'ghost', click: function(){ call('leaktest').then(function(r){ call('connections').then(function(c){ ui.addNotification(null, E('p',{},[t().exitIp+': '+(r.exit_ip||'—')+' · DNS: '+(r.dns||'—')+' · '+(c.connections||0)])); }); }); } }, [t().leak])
 				])
 			]);
 		}
@@ -295,7 +306,15 @@ return view.extend({
 				box.innerHTML = '';
 				var pre = E('pre', {}, [(r.log || '').replace(/\\n/g, '\n')]);
 				box.appendChild(E('div', { 'class': 'head' }, [
-					E('button', { 'class': 'ghost', click: function(){ navigator.clipboard.writeText(pre.textContent); } }, [t().copy]),
+					E('button', { 'class': 'ghost', click: function(){
+						if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(pre.textContent).catch(function(){});
+					} }, [t().copy]),
+					E('button', { 'class': 'ghost', click: function(){
+						var a = document.createElement('a');
+						a.href = URL.createObjectURL(new Blob([pre.textContent], { type: 'text/plain' }));
+						a.download = 'tippro-log.txt'; a.click(); URL.revokeObjectURL(a.href);
+					} }, [t().save]),
+					E('button', { 'class': 'ghost', click: function(){ pre.textContent=''; } }, [t().clear]),
 					E('button', { 'class': 'ghost', click: function(){ loadLog(box); } }, [t().update])
 				]));
 				box.appendChild(pre);
