@@ -5,7 +5,7 @@ import io, os, tarfile, gzip, hashlib
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.1.0-r1"
+VERSION = "1.1.1-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
@@ -25,17 +25,28 @@ for root, _dirs, names in os.walk(os.path.join(BASE, "htdocs")):
         files[arc] = open(p, "rb").read()
 
 def tar_bytes(members):
+    # USTAR only: opkg's tar reader rejects pax extended headers.
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w") as tf:
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tf:
         for name, data, mode in members:
             ti = tarfile.TarInfo(name)
             ti.size = len(data); ti.mode = mode; ti.mtime = 0; ti.uname = ti.gname = "root"
+            if name.endswith("/"):
+                ti.type = tarfile.DIRTYPE
             tf.addfile(ti, io.BytesIO(data))
     return buf.getvalue()
 
 def data_members(prefix="./"):
-    return [(prefix + arc, data, 0o755 if arc in EXEC else 0o644)
-            for arc, data in sorted(files.items())]
+    dirs = set()
+    for arc in files:
+        parts = arc.split("/")[:-1]
+        for i in range(len(parts)):
+            dirs.add("/".join(parts[:i + 1]) + "/")
+    members = [(prefix, b"", 0o755)]
+    members += [(prefix + d, b"", 0o755) for d in sorted(dirs)]
+    members += [(prefix + arc, data, 0o755 if arc in EXEC else 0o644)
+                for arc, data in sorted(files.items())]
+    return members
 
 # --- .apk (Alpine format, unsigned; install with apk add --allow-untrusted) ---
 pkginfo = f"""pkgname = luci-app-tippro
@@ -72,14 +83,20 @@ Maintainer: TipsTopNetwork
 Section: luci
 Description: TipPro Router panel (TipsTopNetwork)
 """.encode()
-control_tar = gzip.compress(tar_bytes([("./control", control, 0o644),
+control_tar = gzip.compress(tar_bytes([("./", b"", 0o755),
+                                       ("./control", control, 0o644),
                                        ("./postinst", post_install, 0o755)]), mtime=0)
 data_tar = gzip.compress(tar_bytes(data_members()), mtime=0)
 ipk_path = os.path.join(DIST, f"luci-app-tippro_{VERSION}_all.ipk")
+# OpenWrt .ipk = gzip-compressed tar holding ./debian-binary,
+# ./data.tar.gz and ./control.tar.gz (verified against a real
+# luci-base .ipk from downloads.openwrt.org). A plain outer tar
+# makes opkg fail with "Malformed package file".
 with open(ipk_path, "wb") as f:
-    f.write(tar_bytes([("./debian-binary", b"2.0\n", 0o644),
-                       ("./data.tar.gz", data_tar, 0o644),
-                       ("./control.tar.gz", control_tar, 0o644)]))
+    f.write(gzip.compress(tar_bytes([("./debian-binary", b"2.0\n", 0o644),
+                                     ("./data.tar.gz", data_tar, 0o644),
+                                     ("./control.tar.gz", control_tar, 0o644)]),
+                          mtime=0))
 
 # --- plain tarball for manual install ---
 tar_path = os.path.join(DIST, f"luci-app-tippro_{VERSION}_files.tar.gz")
