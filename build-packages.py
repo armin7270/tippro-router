@@ -5,12 +5,13 @@ import io, os, tarfile, gzip, hashlib
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.1.1-r1"
+VERSION = "1.1.2-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
         "usr/share/tippro/device-action.sh",
-        "usr/share/tippro/update.sh", "usr/share/tippro/update-loop.sh"}
+        "usr/share/tippro/update.sh", "usr/share/tippro/update-loop.sh",
+        "usr/share/tippro/boot.sh"}
 
 files = {}  # arcname -> bytes
 for root, _dirs, names in os.walk(os.path.join(BASE, "root")):
@@ -61,10 +62,15 @@ license = GPL-3.0
 depend = luci-base
 depend = rpcd
 """.encode()
+# NOTE: postinst must not invoke /etc/init.d/* (rc.common/procd.sh):
+# on Kwrt that printed "procd.sh: shift: shift count out of range"
+# during Configuring. Enable via rc.d symlinks only; rpcd picks up
+# the new acl/menu on its own, LuCI cache is cleared below.
 post_install = b"""#!/bin/sh
 chmod +x /usr/libexec/rpcd/tippro /etc/init.d/tippro /usr/share/tippro/*.sh
-/etc/init.d/tippro enable
-/etc/init.d/rpcd restart
+mkdir -p /etc/rc.d
+ln -sf ../init.d/tippro /etc/rc.d/S99tippro
+ln -sf ../init.d/tippro /etc/rc.d/K10tippro
 rm -f /tmp/luci-indexcache*
 exit 0
 """
