@@ -578,5 +578,28 @@ touch $MOCKCORE
 has "بکاپ ماندگار کانفیگ در import" "$(cat $TIPPRO_IMPORT)" 'tippro-config-backup'
 has "گزارش تشخیصی هرگز خالی نیست (بک‌اند)" "$(cat $RPCD)" 'minimal report is never empty'
 has "واردات ناهمزمان در فرانت پول می‌شود" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" 'pollImport'
+
+# --- 1.2.0: dirty-log diagnostic JSON + current server in status ---
+printf 'dirty \001\002\377\376 log \303\050 bad \355\240\200 surrogate "quoted" \\ back\n' >> "$TIPPRO_LOG"
+DIAGDIRTY=$(call diagnostic '{"actions":"call \"diagnostic\" \nsecond line","frontend":"1.2.0-r1"}')
+printf '%s' "$DIAGDIRTY" > "$T/diag-dirty.json"
+if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); r=d['report']; assert 'diagnostic report for Ana' in r and 'dirty' in r and 'quoted' in r; assert all(ord(c)>=32 or c in '\n\t' for c in r)" "$T/diag-dirty.json" 2>/dev/null; then
+  PASS=$((PASS+1)); echo "✅ گزارش تشخیصی با لاگ کثیف JSON معتبر و غیرخالی است"
+else
+  FAIL=$((FAIL+1)); echo "❌ گزارش تشخیصی با لاگ کثیف خراب است: $DIAGDIRTY"
+fi
+# current server: connected/connecting shows selected, disconnected honest empty
+SEL=$($TIPPRO_UCI -q get tippro.main.selected)
+$TIPPRO_UCI -q set "tippro.$SEL.ping=86"; $TIPPRO_UCI -q set "passwall2.@global[0].enabled=1"
+echo connecting > "$TIPPRO_STATE"; touch $MOCKCORE
+STCUR=$(call status '{}')
+has "وضعیت سرور فعلی را دارد" "$STCUR" '"current_id":"'
+has "سرور فعلی پینگ دارد" "$STCUR" '"current_ping":86'
+echo disconnected > "$TIPPRO_STATE"
+has "در حالت قطع سرور فعلی خالی و صادقانه است" "$(call status '{}')" '"current_id":""'
+has "نسخه فرانت 1.2.0 در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" "TP_FRONTEND = '1.2.0-r1'"
+has "طراحی استیچ خاکستری روشن در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" '#E4E6EB'
+has "طراحی استیچ زغالی تیره در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" '#16181D'
+
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

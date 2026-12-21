@@ -41,9 +41,9 @@ global.window = {};
 const calls = [];
 const status = { state: 'disconnected', passwall2: 1, xray: 1, mode: 'fastest',
   language: 'fa', theme: 'light', autostart: '1', watchdog: '1', iran_direct: '1',
-  iran_count: 10, version: '1.1.3-r1', update_auto: '1' };
+  iran_count: 10, version: '1.2.0-r1', update_auto: '1', selected: 'a', exit_ip: '83.229.85.92' };
 const configs = [
-  { id: 'a', name: 'at-test', proto: 'anytls', host: 'at.example.com', port: '37200', ping: 30 },
+  { id: 'a', name: 'آلمان · فرانکفورت ۱', proto: 'anytls', host: 'at.example.com', port: '37200', ping: 86, country: '🇩🇪', country_name: 'آلمان' },
   { id: 'b', name: 'vl-test', proto: 'vless', host: 'vl.example.com', port: '443', ping: 10 }];
 const rpc = { declare: ({ method }) => function (...args) {
   calls.push([method, ...args]);
@@ -73,6 +73,8 @@ const v = factory(view, rpc, ui);
   const root = v.render(data);
   ok('رندر فارسی و برند', root.textContent.includes('psTop') && root.textContent.includes('اتصال'));
   ok('دیسک قطع با هاله قرمز', root.findAll(e => (e.className || '').includes('discwrap disconnected')).length === 1);
+  ok('کارت سرور فعلی در حالت قطع صادقانه خالی است', root.textContent.includes('سروری متصل نیست'));
+  ok('سایدبار و ناوبری شناور هر دو هست', root.findAll(e => (e.className||'').includes('bottomnav')).length === 1 && root.findAll(e => e.className === 'side').length === 1);
   // language + theme toggles
   root.byText('EN')[0].click();
   ok('تغییر زبان به انگلیسی', root.textContent.includes('Connect'));
@@ -81,27 +83,28 @@ const v = factory(view, rpc, ui);
   ok('حالت تیره', root.className.includes('dark'));
   root.byText('☀')[0].click();
   // mode seg + disc connect
-  root.byText('مخصوص گیم')[0].click();
+  root.findAll(e => (e.className||'').startsWith('mode'))[1].click();
   root.findAll(e => e.className === 'disc')[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('اتصال با دیسک', calls.some(c => c[0] === 'connect'));
+  ok('کارت سرور فعلی در حالت اتوماتیک/در حال اتصال', root.textContent.includes('سرور فعلی متصل') && root.textContent.includes('فرانکفورت') && root.textContent.includes('ANYTLS') && root.textContent.includes('86 ms'));
   // 1.1.8: disc while connecting must disconnect, not re-connect
   const disc2 = root.findAll(e => e.className === 'disc')[0];
   ok('دیسک در حال اتصال برچسب قطع دارد', disc2.textContent === 'قطع اتصال');
   disc2.click(); await new Promise(r => setTimeout(r, 10));
   ok('قطع اتصال در حالت connecting', calls.some(c => c[0] === 'disconnect'));
   // configs tab
-  root.byText('کانفیگ‌ها')[0].click();
-  ok('لیست کانفیگ‌ها', root.textContent.includes('at-test') && root.textContent.includes('vl-test'));
+  root.findAll(e => (e.className||'').includes('bottomnav'))[0].byText('کانفیگ‌ها')[0].click();
+  ok('لیست کانفیگ‌ها', root.textContent.includes('فرانکفورت') && root.textContent.includes('vl-test'));
   root.byText('مربعی')[0].click();
   ok('حالت نمایش مربعی', root.findAll(e => e.className === 'grid').length === 1);
   root.byText('ستونی')[0].click();
   const search = root.findAll(e => e.tag === 'input' && e.attrs.type === 'search')[0];
   search.value = 'anytls'; search.listeners.input();
-  ok('جست‌وجوی کانفیگ', root.textContent.includes('at-test') && !root.textContent.includes('vl-test'));
+  ok('جست‌وجوی کانفیگ', root.textContent.includes('فرانکفورت') && !root.textContent.includes('vl-test'));
   search.value = ''; search.listeners.input();
   root.byText('مرتب‌سازی با پینگ')[0].click();
-  ok('مرتب‌سازی با پینگ', root.textContent.indexOf('vl-test') < root.textContent.indexOf('at-test'));
+  ok('مرتب‌سازی با پینگ', root.textContent.indexOf('vl-test') < root.textContent.indexOf('فرانکفورت'));
   root.byText('تست پینگ همه')[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('پینگ دسته‌ای', calls.some(c => c[0] === 'ping_all'));
@@ -109,33 +112,37 @@ const v = factory(view, rpc, ui);
   await new Promise(r => setTimeout(r, 10));
   ok('پینگ دونه‌ای', calls.some(c => c[0] === 'ping'));
   // add sheet: clipboard fallback + empty + manual save + subscription error
+  const sheet = () => root.findAll(e => e.className === 'sheet')[0];
   root.byText('+ افزودن')[0].click();
-  ok('شیت افزودن باز شد', !!modal);
-  modal.byText('چسباندن از کلیپ‌بورد')[0].click();
-  ok('کلیپ‌بورد روی HTTP پیام روشن می‌دهد', notes.some(n => n.includes('Ctrl+V')));
-  modal.byText('ذخیره')[0].click();
-  ok('ذخیره خالی هشدار می‌دهد', modal.textContent.includes('وارد کن'));
-  const cfg = modal.findAll(e => e.tag === 'textarea')[0];
+  ok('شیت افزودن باز شد', !!sheet());
+  ok('شش راه افزودن در شیت هست', ['لینک اشتراک','لینک کانفیگ','چسباندن از کلیپ‌بورد','فایل','QR (عکس یا متن کد)','دستی / کیبورد'].every(m => sheet().textContent.includes(m)));
+  sheet().findAll(e => (e.className||'').split(' ').includes('method'))[2].click();
+  ok('کلیپ‌بورد روی HTTP پیام روشن می‌دهد', sheet().textContent.includes('Ctrl+V'));
+  sheet().byText('ذخیره')[0].click();
+  ok('ذخیره خالی هشدار می‌دهد', sheet().textContent.includes('وارد کن'));
+  sheet().findAll(e => (e.className||'').split(' ').includes('method'))[5].click();
+  const cfg = sheet().findAll(e => e.tag === 'textarea')[0];
   cfg.value = 'anytls://pw@at.example.com:37200#at';
-  modal.byText('ذخیره')[0].click();
+  sheet().byText('ذخیره')[0].click();
   await new Promise(r => setTimeout(r, 10));
-  ok('افزودن دستی anytls', calls.some(c => c[0] === 'config_add') && modal.textContent.includes('وارد شد'));
+  ok('افزودن دستی anytls', calls.some(c => c[0] === 'config_add') && sheet().textContent.includes('وارد شد'));
+  sheet().byText('بستن')[0].click();
   root.byText('+ افزودن')[0].click();
-  const sub = modal.findAll(e => e.tag === 'input')[0];
+  const sub = sheet().findAll(e => e.tag === 'input')[0];
   sub.value = 'https://panel.example.com/sub';
-  modal.byText('ذخیره')[0].click();
+  sheet().byText('ذخیره')[0].click();
   await new Promise(r => setTimeout(r, 10));
-  ok('خطای اشتراک در پنل دیده می‌شود', modal.textContent.includes('ناموفق'));
-  modal.byText('بستن')[0].click();
+  ok('خطای اشتراک در پنل دیده می‌شود', sheet().textContent.includes('ناموفق'));
+  sheet().byText('بستن')[0].click();
   // devices tab
-  root.byText('دستگاه‌ها')[0].click();
+  root.findAll(e => (e.className||'').includes('bottomnav'))[0].byText('دستگاه‌ها')[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('دستگاه‌ها رندر شد', root.textContent.includes('phone'));
   root.byText('بلاک')[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('بلاک دستگاه', calls.some(c => c[0] === 'device_action'));
   // settings tab
-  root.byText('تنظیمات')[0].click();
+  root.findAll(e => (e.className||'').includes('bottomnav'))[0].byText('تنظیمات')[0].click();
   ok('تنظیمات: بوت/واچ‌داگ/ایران/آپدیت', root.textContent.includes('روشن‌شدن روتر') &&
      root.textContent.includes('پس‌زمینه') && root.textContent.includes('سایت‌های ایران') &&
      root.textContent.includes('به‌روزرسانی پنل'));
@@ -151,7 +158,7 @@ const v = factory(view, rpc, ui);
   ok('کپی گزارش روی HTTP پیام روشن می‌دهد', modal.textContent.includes('Ctrl+C') || modal.textContent.includes('کپی شد'));
   modal.byText('بستن')[0].click();
   // log tab
-  root.byText('لاگ زنده')[0].click();
+  root.findAll(e => (e.className||'').includes('bottomnav'))[0].byText('لاگ زنده')[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('لاگ زنده + کپی/ذخیره/پاک', root.textContent.includes('hello') &&
      root.byText('کپی').length && root.byText('ذخیره').length && root.byText('پاک‌کردن').length);
