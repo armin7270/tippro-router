@@ -1,11 +1,19 @@
 #!/bin/sh
 # TipPro rpcd backend. Methods exposed to LuCI via ubus object "tippro".
 # Honest failure codes: passwall2_missing / xray_missing when backend absent.
-. /usr/share/libubox/jshn.sh 2>/dev/null
+UCI=${TIPPRO_UCI:-uci}
+PW_INIT=${TIPPRO_PW_INIT:-"$PW_INIT"}
+STATE=${TIPPRO_STATE:-"$STATE"}
+IMPORT=${TIPPRO_IMPORT:-"$IMPORT"}
+UPDATE=${TIPPRO_UPDATE:-"$UPDATE"}
+IRAN=${TIPPRO_IRAN:-"$IRAN"}
+DEVICE_ACTION=${TIPPRO_DEVICE_ACTION:-"$DEVICE_ACTION"}
+LEASES=${TIPPRO_LEASES:-/tmp/dhcp.leases}
+LOGFILE=${TIPPRO_LOG:-/tmp/tippro.log}
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
-has_passwall2() { [ -x /etc/init.d/passwall2 ] || [ -f /etc/config/passwall2 ]; }
+has_passwall2() { [ -x "$PW_INIT" ] || [ -f /etc/config/passwall2 ] || [ -n "$TIPPRO_PW_PRESENT" ]; }
 has_xray() { command -v xray >/dev/null 2>&1 || [ -x /usr/bin/xray ]; }
 
 ping_host() {
@@ -18,11 +26,11 @@ ping_host() {
 list_configs() {
 	local first=1
 	printf '['
-	uci -q show tippro 2>/dev/null | sed -n "s/^tippro\.\([^.=]*\)=config$/\1/p" | while read -r id; do
+	"$UCI" -q show tippro 2>/dev/null | sed -n "s/^tippro\.\([^.=]*\)=config$/\1/p" | while read -r id; do
 		local name proto host port country ping
-		name=$(uci -q get "tippro.$id.name"); proto=$(uci -q get "tippro.$id.proto")
-		host=$(uci -q get "tippro.$id.host"); port=$(uci -q get "tippro.$id.port")
-		country=$(uci -q get "tippro.$id.country"); ping=$(uci -q get "tippro.$id.ping")
+		name=$("$UCI" -q get "tippro.$id.name"); proto=$("$UCI" -q get "tippro.$id.proto")
+		host=$("$UCI" -q get "tippro.$id.host"); port=$("$UCI" -q get "tippro.$id.port")
+		country=$("$UCI" -q get "tippro.$id.country"); ping=$("$UCI" -q get "tippro.$id.ping")
 		printf '{"id":"%s","name":"%s","proto":"%s","host":"%s","port":"%s","country":"%s","ping":%s},' \
 			"$(json_escape "$id")" "$(json_escape "$name")" "$(json_escape "$proto")" \
 			"$(json_escape "$host")" "$(json_escape "$port")" "$(json_escape "$country")" "${ping:-null}"
@@ -37,92 +45,104 @@ list)
  "ping":{"id":"str"},"ping_all":{},"connect":{"id":"str","mode":"str"},
  "disconnect":{},"config_add":{"link":"str"},"config_delete":{"id":"str"},
  "subscription_update":{"url":"str"},"settings":{"key":"str","value":"str"},
- "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"update_check":{},"update_install":{}}
+ "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"update_check":{},"update_install":{}}
 EOF
 	;;
 call)
 	read -r input
 	case "$2" in
 	status)
-		state=$(cat /tmp/tippro.state 2>/dev/null || echo disconnected)
+		state=$(cat "$STATE" 2>/dev/null || echo disconnected)
 		pw=0; has_passwall2 && pw=1
 		xr=0; has_xray && xr=1
-		ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
+		ip=""; [ -n "$TIPPRO_NO_IP" ] || ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
 		upd_latest=$(sed -n 's/.*"latest":"\([^"]*\)".*/\1/p' /tmp/tippro-update.json 2>/dev/null)
 		upd_avail=$(sed -n 's/.*"update_available":\([0-9]*\).*/\1/p' /tmp/tippro-update.json 2>/dev/null)
-		printf '{"state":"%s","passwall2":%s,"xray":%s,"exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s}\n' \
+		printf '{"state":"%s","passwall2":%s,"xray":%s,"exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"language":"%s","theme":"%s"}\n' \
 			"$state" "$pw" "$xr" "$(json_escape "$ip")" \
-			"$(uci -q get tippro.main.mode)" "$(uci -q get tippro.main.selected)" \
-			"$(uci -q get tippro.main.autostart)" "$(uci -q get tippro.main.watchdog)" \
-			"$(uci -q get tippro.main.iran_direct)" "$(cat /usr/share/tippro/iran-updated.at 2>/dev/null)" \
-			"$(wc -l < /usr/share/tippro/iran-domains.txt 2>/dev/null || echo 0)" \
-			"$(cat /usr/share/tippro/version 2>/dev/null)" "$(uci -q get tippro.main.update_auto)" \
-			"$upd_latest" "${upd_avail:-0}"
+			"$("$UCI" -q get tippro.main.mode)" "$("$UCI" -q get tippro.main.selected)" \
+			"$("$UCI" -q get tippro.main.autostart)" "$("$UCI" -q get tippro.main.watchdog)" \
+			"$("$UCI" -q get tippro.main.iran_direct)" "$(cat "${TIPPRO_IRAN_AT:-/usr/share/tippro/iran-updated.at}" 2>/dev/null)" \
+			"$(wc -l < "${TIPPRO_IRAN_OUT:-/usr/share/tippro/iran-domains.txt}" 2>/dev/null || echo 0)" \
+			"$(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)" "$("$UCI" -q get tippro.main.update_auto)" \
+			"$upd_latest" "${upd_avail:-0}" "$("$UCI" -q get tippro.main.language)" "$("$UCI" -q get tippro.main.theme)"
 		;;
 	configs) printf '{"configs":%s}\n' "$(list_configs)" ;;
 	ping)
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-		host=$(uci -q get "tippro.$id.host")
+		host=$("$UCI" -q get "tippro.$id.host")
 		ms=$(ping_host "$host")
-		if [ -n "$ms" ]; then uci -q set "tippro.$id.ping=$ms"; uci -q commit tippro; fi
+		if [ -n "$ms" ]; then "$UCI" -q set "tippro.$id.ping=$ms"; "$UCI" -q commit tippro; fi
 		printf '{"id":"%s","ping":%s}\n' "$(json_escape "$id")" "${ms:-null}"
 		;;
 	ping_all)
-		uci -q show tippro 2>/dev/null | sed -n "s/^tippro\.\([^.=]*\)=config$/\1/p" | while read -r id; do
-			host=$(uci -q get "tippro.$id.host"); ms=$(ping_host "$host")
-			[ -n "$ms" ] && uci -q set "tippro.$id.ping=$ms"
+		"$UCI" -q show tippro 2>/dev/null | sed -n "s/^tippro\.\([^.=]*\)=config$/\1/p" | while read -r id; do
+			host=$("$UCI" -q get "tippro.$id.host"); ms=$(ping_host "$host")
+			[ -n "$ms" ] && "$UCI" -q set "tippro.$id.ping=$ms"
 		done
-		uci -q commit tippro
+		"$UCI" -q commit tippro
 		printf '{"configs":%s}\n' "$(list_configs)"
 		;;
 	connect)
 		if ! has_passwall2; then printf '{"ok":false,"error":"passwall2_missing"}\n'; exit 0; fi
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 		mode=$(printf '%s' "$input" | sed -n 's/.*"mode":"\([^"]*\)".*/\1/p')
-		[ -n "$id" ] && uci -q set "tippro.main.selected=$id"
-		[ -n "$mode" ] && uci -q set "tippro.main.mode=$mode"
-		uci -q commit tippro
-		pw_id=$(uci -q get "tippro.$id.pw_id")
+		if [ -z "$id" ] || { [ -n "$mode" ] && [ "$mode" != manual ]; }; then
+			best=""; bestping=999999
+			for cid in $("$UCI" -q show tippro 2>/dev/null | sed -n "s/^tippro\.\([^.=]*\)=config$/\1/p"); do
+				[ -n "$("$UCI" -q get "tippro.$cid.pw_id")" ] || continue
+				cp=$("$UCI" -q get "tippro.$cid.ping"); cp=${cp:-999998}
+				if [ "$mode" = balance ]; then best=$cid; break; fi
+				[ "$cp" -lt "$bestping" ] 2>/dev/null && { bestping=$cp; best=$cid; }
+			done
+			[ -n "$best" ] && id=$best
+		fi
+		[ -n "$id" ] && "$UCI" -q set "tippro.main.selected=$id"
+		[ -n "$mode" ] && "$UCI" -q set "tippro.main.mode=$mode"
+		"$UCI" -q commit tippro
+		pw_id=$("$UCI" -q get "tippro.$id.pw_id")
 		if [ -z "$pw_id" ]; then
 			# Config stored but no PassWall2 node yet: try importing its link.
-			link=$(uci -q get "tippro.$id.link")
-			[ -n "$link" ] && /usr/share/tippro/import.sh link "$link" >/dev/null 2>&1
-			pw_id=$(uci -q get "tippro.$id.pw_id")
+			link=$("$UCI" -q get "tippro.$id.link")
+			[ -n "$link" ] && "$IMPORT" link "$link" >/dev/null 2>&1
+			pw_id=$("$UCI" -q get "tippro.$id.pw_id")
 		fi
 		if [ -z "$pw_id" ]; then printf '{"ok":false,"error":"node_missing"}\n'; exit 0; fi
-		uci -q set "passwall2.@global[0].enabled=1"
-		uci -q set "passwall2.@global[0].node=$pw_id"
-		uci -q set "passwall2.@global[0].tcp_node=$pw_id"
-		uci -q set "passwall2.@global[0].udp_node=$pw_id"
-		uci -q commit passwall2
-		/etc/init.d/passwall2 restart >/dev/null 2>&1
-		echo connecting > /tmp/tippro.state
+		"$UCI" -q set "passwall2.@global[0].enabled=1"
+		"$UCI" -q set "passwall2.@global[0].node=$pw_id"
+		"$UCI" -q set "passwall2.@global[0].tcp_node=$pw_id"
+		"$UCI" -q set "passwall2.@global[0].udp_node=$pw_id"
+		"$UCI" -q commit passwall2
+		"$PW_INIT" restart >/dev/null 2>&1
+		echo connecting > "$STATE"
 		printf '{"ok":true,"state":"connecting"}\n'
 		;;
 	disconnect)
-		[ -x /etc/init.d/passwall2 ] && /etc/init.d/passwall2 stop >/dev/null 2>&1
-		echo disconnected > /tmp/tippro.state
+		"$UCI" -q set "passwall2.@global[0].enabled=0"; "$UCI" -q commit passwall2
+		[ -x "$PW_INIT" ] && "$PW_INIT" stop >/dev/null 2>&1
+		echo disconnected > "$STATE"
 		printf '{"ok":true,"state":"disconnected"}\n'
 		;;
 	config_add)
 		link=$(printf '%s' "$input" | sed -n 's/.*"link":"\([^"]*\)".*/\1/p' | sed 's/\\n/\n/g; s/\\\//\//g')
-		/usr/share/tippro/import.sh link "$link"
+		"$IMPORT" link "$link"
 		;;
 	config_delete)
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-		uci -q delete "tippro.$id" && uci -q commit tippro
+		pw_id=$("$UCI" -q get "tippro.$id.pw_id")
+		[ -n "$pw_id" ] && { "$UCI" -q delete "passwall2.$pw_id"; "$UCI" -q commit passwall2; }
+		"$UCI" -q delete "tippro.$id" && "$UCI" -q commit tippro
 		printf '{"ok":true}\n'
 		;;
 	subscription_update)
 		url=$(printf '%s' "$input" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p' | sed 's/\\\//\//g')
-		/usr/share/tippro/import.sh url "$url"
+		"$IMPORT" url "$url"
 		;;
 	settings)
 		key=$(printf '%s' "$input" | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
 		val=$(printf '%s' "$input" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
 		case "$key" in language|theme|mode|view|iran_direct|iran_auto_update|autostart|watchdog|update_auto|update_check_hours)
-			uci -q set "tippro.main.$key=$val"; uci -q commit tippro
-			[ "$key" = "watchdog" ] || [ "$key" = "autostart" ] && /etc/init.d/tippro restart >/dev/null 2>&1
+			"$UCI" -q set "tippro.main.$key=$val"; "$UCI" -q commit tippro
 			printf '{"ok":true}\n' ;;
 		*) printf '{"ok":false,"error":"bad_key"}\n' ;;
 		esac
@@ -134,32 +154,37 @@ call)
 			[ -n "$mac" ] || continue
 			[ "$first" = 1 ] || printf ','
 			first=0
-			blocked=$(uci -q get "tippro.dev_$(printf '%s' "$mac" | tr -d :).blocked")
-			route=$(uci -q get "tippro.dev_$(printf '%s' "$mac" | tr -d :).route")
+			blocked=$("$UCI" -q get "tippro.dev_$(printf '%s' "$mac" | tr -d :).blocked")
+			route=$("$UCI" -q get "tippro.dev_$(printf '%s' "$mac" | tr -d :).route")
 			printf '{"mac":"%s","ip":"%s","name":"%s","blocked":"%s","route":"%s"}' \
 				"$mac" "$ip" "$(json_escape "$name")" "${blocked:-0}" "${route:-tunnel}"
-		done < /tmp/dhcp.leases 2>/dev/null
+		done < "$LEASES" 2>/dev/null
 		printf ']}\n'
 		;;
 	device_action)
 		mac=$(printf '%s' "$input" | sed -n 's/.*"mac":"\([^"]*\)".*/\1/p')
 		action=$(printf '%s' "$input" | sed -n 's/.*"action":"\([^"]*\)".*/\1/p')
 		val=$(printf '%s' "$input" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
-		/usr/share/tippro/device-action.sh "$mac" "$action" "$val"
+		"$DEVICE_ACTION" "$mac" "$action" "$val"
 		;;
-	update_check) /usr/share/tippro/update.sh check ;;
-	update_install) /usr/share/tippro/update.sh install ;;
+	update_check) "$UPDATE" check ;;
+	update_install) "$UPDATE" install ;;
 	iran_update)
-		/usr/share/tippro/iran-update.sh
+		"$IRAN"
 		printf '{"ok":true,"count":%s,"updated":"%s"}\n' \
-			"$(wc -l < /usr/share/tippro/iran-domains.txt 2>/dev/null || echo 0)" \
-			"$(cat /usr/share/tippro/iran-updated.at 2>/dev/null)"
+			"$(wc -l < "${TIPPRO_IRAN_OUT:-/usr/share/tippro/iran-domains.txt}" 2>/dev/null || echo 0)" \
+			"$(cat "${TIPPRO_IRAN_AT:-/usr/share/tippro/iran-updated.at}" 2>/dev/null)"
 		;;
 	log)
-		printf '{"log":"%s"}\n' "$(json_escape "$(tail -n 200 /tmp/tippro.log 2>/dev/null | tr '\n' '\001' | sed 's/\x01/\\n/g')")"
+		printf '{"log":"%s"}\n' "$(tail -n 200 "$LOGFILE" 2>/dev/null | awk 'BEGIN{ORS=""} {gsub(/\\/,"\\\\"); gsub(/"/,"\\\""); gsub(/\t/,"\\t"); print $0 "\\n"}')"
+		;;
+	connections)
+		n=0
+		[ -r /proc/net/nf_conntrack ] && n=$(wc -l < /proc/net/nf_conntrack)
+		printf '{"connections":%s}\n' "${n:-0}"
 		;;
 	leaktest)
-		ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
+		ip=""; [ -n "$TIPPRO_NO_IP" ] || ip=$(wget -q -T 6 -O - http://api.ipify.org 2>/dev/null)
 		dns=$(nslookup whoami.akamai.net 2>/dev/null | sed -n 's/^Address: //p' | tail -1)
 		printf '{"exit_ip":"%s","dns":"%s"}\n' "$(json_escape "$ip")" "$(json_escape "$dns")"
 		;;
