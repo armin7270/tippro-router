@@ -63,7 +63,7 @@ case "$*" in *socks5*)
   [ -n "${TUNNEL_OK:-}" ] && exit 0 || exit 7;; esac
 out=""; prev=""
 for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
-case "$*" in *api.github.com*) body=$(cat "$MOCKGH");; *) body=$(cat "$MOCKFETCH") || exit 1;; esac
+case "$*" in *api.github.com*) body=$(cat "$MOCKGH");; *"/api/sub/"*) body=$(cat "${MOCKFETCH_API:-$MOCKFETCH}") || exit 1;; *) body=$(cat "$MOCKFETCH") || exit 1;; esac
 if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
 EOF
 cat > "$T/bin/pidof" <<'EOF'
@@ -540,5 +540,13 @@ has "یک outbound تنها" "$(sh $TIPPRO_IMPORT parse '{"type":"anytls","tag":
 ARR='[{"type":"vless","tag":"ws1","server":"ws.example.com","server_port":443,"uuid":"u1","transport":{"type":"ws","path":"/tip-x","headers":{"Host":"ws.example.com"}}},{"type":"shadowsocks","tag":"ss1","server":"ss2.example.com","server_port":8388,"method":"aes-256-gcm","password":"p2"},{"type":"vmess","tag":"vm1","server":"vm2.example.com","server_port":443,"uuid":"u2"},{"type":"shadowtls","tag":"st1","server":"st.example.com","server_port":443,"version":3,"password":"p3","tls":{"server_name":"www.microsoft.com"}}]'
 has "آرایه outbounds با ws/ss/vmess" "$(sh $TIPPRO_IMPORT parse "$ARR")" '"count":3'
 has "shadowtls صادقانه پشتیبانی‌نشده گزارش می‌شود" "$(sh $TIPPRO_IMPORT parse "$ARR")" 'shadowtls'
+# --- 1.1.13: TipUI page link /sub/<token> serves SPA HTML, data at /api/sub/<token>/direct ---
+printf '<!doctype html><html lang="fa"><head><title>TipsTopNetwork TipUI</title><script>window.__TIP_BASE__="/secret";</script></head><body><div id="root"></div></body></html>' > "$MOCKFETCH"
+printf 'anytls://pw9@api-de.example.com:37200?sni=cloudflare.com&insecure=1#%%F0%%9F%%87%%A9%%F0%%9F%%87%%AA%%20api-de\nvless://u9@api-nl.example.com:443?security=reality&pbk=K9&sid=cd#api-nl\nshadowtls://pw9@api.example.com:443#st\n' > "$T/api-direct.txt"
+export MOCKFETCH_API=$T/api-direct.txt
+has "لینک صفحه اشتراک TipUI خودش به API direct می‌رود" "$(sh $TIPPRO_IMPORT url https://panel.example.com/sub/TOKENEXAMPLE123)" '"imported":2'
+has "کانفیگ API با هاست واقعی ثبت شد" "$(call configs '{}')" '"host":"api-de.example.com"'
+has "پرچم آلمان از خروجی direct" "$(call configs '{}')" '🇩🇪'
+unset MOCKFETCH_API
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

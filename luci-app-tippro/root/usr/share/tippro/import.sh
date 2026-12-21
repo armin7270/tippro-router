@@ -326,6 +326,26 @@ parse_one() {
 	printf '%s\t%s\t%s\t%s\n' "$proto" "$name" "$host" "${port:-443}"
 }
 
+# TipUI public page link https://host/sub/<token> serves the SPA HTML
+# page (200 text/html for every UA), never configs; the real data lives
+# at /api/sub/<token>/direct (raw links) and /api/sub/<token>/singbox.
+# Armin's real link proved it: /sub/ -> HTML, /api/sub/.../direct ->
+# 54 raw links. Derive API candidates from any .../sub/<token> URL.
+tipui_api_candidates() {
+	u=${1%%\?*}; u=${u%%#*}; u=${u%/}
+	case "$u" in */api/sub/*)
+		rest=${u##*/api/sub/}
+		case "$rest" in */*) ;; *) printf '%s/direct\n%s/singbox\n' "$u" "$u";; esac
+		return;;
+	*/sub/*)
+		prefix=${u%%/sub/*}; rest=${u##*/sub/}; token=${rest%%/*}
+		[ -n "$token" ] && printf '%s/api/sub/%s/direct\n%s/api/sub/%s/singbox\n' "$prefix" "$token" "$prefix" "$token";;
+	esac
+}
+has_supported_links() {
+	normalise "$1" | grep -aqE '^(vless|vmess|trojan|ss|anytls|hysteria2|hy2|tuic|socks|https?)://'
+}
+
 mode=$1; input=$2
 case "$mode" in
 url)
@@ -333,6 +353,12 @@ url)
 	case "$input" in http://*|https://*) ;; *) fail bad_url "لینک اشتراک باید با http یا https شروع شود" ;; esac
 	body=$(fetch_url "$input") || fail fetch_failed "دانلود اشتراک از روی روتر ناموفق بود؛ اینترنت روتر و درستی لینک را چک کن"
 	[ -n "$body" ] || fail empty_subscription "اشتراک خالی برگشت"
+	if ! has_supported_links "$body"; then
+		for cand in $(tipui_api_candidates "$input"); do
+			body2=$(fetch_url "$cand") || continue
+			if [ -n "$body2" ] && has_supported_links "$body2"; then body=$body2; break; fi
+		done
+	fi
 	$UCI -q set "tippro.main.subscription_url=$input"; $UCI -q commit tippro
 	links=$(normalise "$body")
 	;;
