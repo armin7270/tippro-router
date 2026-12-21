@@ -1,6 +1,6 @@
 # راهنمای نصب پنل TipPro روی روتر EA8300 (فارسی، قدم‌به‌قدم)
 
-> وضعیت: نسخه 1.1.1-r1 — تست محلی انجام شده، تست روی دستگاه واقعی هنوز انجام نشده.
+> وضعیت: نسخه 1.1.2-r1 — تست محلی انجام شده، تست روی دستگاه واقعی هنوز انجام نشده.
 > «متصل» فقط وقتی ثابت می‌شود که ترافیک واقعی از تونل رد شود.
 
 ## قدم ۱ — بررسی نسخه فریمور
@@ -10,7 +10,7 @@ cat /etc/openwrt_release
 apk --version
 df -h /overlay
 ```
-- OpenWrt 25.12 به بعد مدیر پکیجش `apk` است (نه opkg). فایل درست: `luci-app-tippro_1.1.1-r1_all.apk`
+- OpenWrt 25.12 به بعد مدیر پکیجش `apk` است (نه opkg). فایل درست: `luci-app-tippro_1.1.2-r1_all.apk`
 - معماری ipq40xx/generic برابر `arm_cortex-a7_neon-vfpv4` است؛ وابستگی‌های باینری PassWall2 باید همین معماری باشند.
 - فضای آزاد overlay حدود 44MiB است؛ فقط یک هسته (Xray) نصب کن، نه Xray و sing-box با هم، و فایل‌های geo نسخه lite باشند.
 
@@ -25,7 +25,7 @@ apk add luci-app-passwall2 xray-core
 ## قدم ۳ — نصب پنل TipPro
 فایل apk را از [Releases ریپوی tippro-router](https://github.com/armin7270/tippro-router/releases) بگیر و با WinSCP یا scp به روتر منتقل کن، بعد:
 ```
-apk add --allow-untrusted /tmp/luci-app-tippro_1.1.1-r1_all.apk
+apk add --allow-untrusted /tmp/luci-app-tippro_1.1.2-r1_all.apk
 ```
 (فلگ allow-untrusted چون پکیج هنوز امضای رسمی ندارد.)
 بعد در مرورگر: `http://10.0.0.1/cgi-bin/luci/admin/services/tippro`
