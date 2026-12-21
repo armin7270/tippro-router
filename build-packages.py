@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Build luci-app-tippro .apk (OpenWrt 25.12, unsigned) + .ipk (24.10) + tarball."""
+import io, os, tarfile, gzip, hashlib
+
+BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
+DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
+os.makedirs(DIST, exist_ok=True)
+VERSION = "1.1.0-r1"
+EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
+        "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
+        "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
+        "usr/share/tippro/device-action.sh",
+        "usr/share/tippro/update.sh", "usr/share/tippro/update-loop.sh"}
+
+files = {}  # arcname -> bytes
+for root, _dirs, names in os.walk(os.path.join(BASE, "root")):
+    for n in names:
+        p = os.path.join(root, n)
+        arc = os.path.relpath(p, os.path.join(BASE, "root"))
+        files[arc] = open(p, "rb").read()
+for root, _dirs, names in os.walk(os.path.join(BASE, "htdocs")):
+    for n in names:
+        p = os.path.join(root, n)
+        arc = "www/" + os.path.relpath(p, os.path.join(BASE, "htdocs"))
+        files[arc] = open(p, "rb").read()
+
+def tar_bytes(members):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for name, data, mode in members:
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data); ti.mode = mode; ti.mtime = 0; ti.uname = ti.gname = "root"
+            tf.addfile(ti, io.BytesIO(data))
+    return buf.getvalue()
+
+def data_members(prefix="./"):
+    return [(prefix + arc, data, 0o755 if arc in EXEC else 0o644)
+            for arc, data in sorted(files.items())]
+
+# --- .apk (Alpine format, unsigned; install with apk add --allow-untrusted) ---
+pkginfo = f"""pkgname = luci-app-tippro
+pkgver = {VERSION}
+pkgdesc = TipPro Router panel (TipsTopNetwork)
+url = https://github.com/armin7270/tippro-router
+builddate = 0
+packager = TipsTopNetwork
+size = {sum(len(d) for d in files.values())}
+arch = noarch
+license = GPL-3.0
+depend = luci-base
+depend = rpcd
+""".encode()
+post_install = b"""#!/bin/sh
+chmod +x /usr/libexec/rpcd/tippro /etc/init.d/tippro /usr/share/tippro/*.sh
+/etc/init.d/tippro enable
+/etc/init.d/rpcd restart
+rm -f /tmp/luci-indexcache*
+exit 0
+"""
+apk_members = [(".PKGINFO", pkginfo, 0o644), (".post-install", post_install, 0o755)] + \
+              [(arc, data, 0o755 if arc in EXEC else 0o644) for arc, data in sorted(files.items())]
+apk_path = os.path.join(DIST, f"luci-app-tippro_{VERSION}_all.apk")
+with open(apk_path, "wb") as f:
+    f.write(gzip.compress(tar_bytes(apk_members), mtime=0))
+
+# --- .ipk (opkg, for 24.10 and older) ---
+control = f"""Package: luci-app-tippro
+Version: {VERSION}
+Depends: luci-base, rpcd
+Architecture: all
+Maintainer: TipsTopNetwork
+Section: luci
+Description: TipPro Router panel (TipsTopNetwork)
+""".encode()
+control_tar = gzip.compress(tar_bytes([("./control", control, 0o644),
+                                       ("./postinst", post_install, 0o755)]), mtime=0)
+data_tar = gzip.compress(tar_bytes(data_members()), mtime=0)
+ipk_path = os.path.join(DIST, f"luci-app-tippro_{VERSION}_all.ipk")
+with open(ipk_path, "wb") as f:
+    f.write(tar_bytes([("./debian-binary", b"2.0\n", 0o644),
+                       ("./data.tar.gz", data_tar, 0o644),
+                       ("./control.tar.gz", control_tar, 0o644)]))
+
+# --- plain tarball for manual install ---
+tar_path = os.path.join(DIST, f"luci-app-tippro_{VERSION}_files.tar.gz")
+with open(tar_path, "wb") as f:
+    f.write(gzip.compress(tar_bytes(data_members()), mtime=0))
+
+for p in (apk_path, ipk_path, tar_path):
+    data = open(p, "rb").read()
+    print(f"{os.path.basename(p)}  {len(data)} bytes  sha256={hashlib.sha256(data).hexdigest()}")
+print("files in package:", len(files))

@@ -1,0 +1,1 @@
+{"admin/services/tippro":{"action":{"path":"tippro/main","type":"view"},"depends":{"acl":["luci-app-tippro"],"uci":{"tippro":true}},"order":10,"title":"TipPro"}}

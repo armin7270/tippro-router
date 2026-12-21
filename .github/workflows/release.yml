@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build packages (apk + ipk + tarball)
+        run: python3 build-packages.py
+
+      - name: Verify package contents
+        run: |
+          ls -la dist/
+          tar -tzf dist/*_all.apk | grep -E "view/tippro/main.js|rpcd/tippro|share/tippro/update.sh"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "TipPro Router ${GITHUB_REF_NAME}" \
+            --notes "پنل TipPro روتر (TipsTopNetwork) — نصب: \`apk add --allow-untrusted luci-app-tippro_*_all.apk\` (OpenWrt 25.12+) یا فایل ipk برای 24.10 و قدیمی‌تر. راهنمای فارسی در ریپو است. آپدیت درون پنل همین ریلیز را می‌بیند."

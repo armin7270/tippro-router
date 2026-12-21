@@ -1,0 +1,4 @@
+dist/
+*.apk
+*.ipk
+*.tar.gz
