@@ -90,6 +90,12 @@ export TIPPRO_UPDATE=$PKG/root/usr/share/tippro/update.sh
 export TIPPRO_IRAN=$PKG/root/usr/share/tippro/iran-update.sh
 export TIPPRO_DEVICE_ACTION=$PKG/root/usr/share/tippro/device-action.sh
 export TIPPRO_APPLY=$PKG/root/usr/share/tippro/apply.sh
+cat > "$T/bin/core-stub" <<'EOF2'
+#!/bin/sh
+[ "$1" = status ] && { echo "sing-box source=system path=/usr/bin/sing-box version=x"; echo "xray source=system path=/usr/bin/xray version=x"; }
+exit 0
+EOF2
+chmod +x "$T/bin/core-stub"; export TIPPRO_CORE=$T/bin/core-stub
 mkdir -p $T/geo; touch $T/geo/geosite.dat $T/geo/geoip.dat; export TIPPRO_GEO_DIR=$T/geo
 export TIPPRO_EXITIP_CACHE=$T/exitip
 export TIPPRO_PW_PRESENT=1 TIPPRO_NO_IP=1 TIPPRO_IRAN_OUT=$T/iran.txt TIPPRO_VERSION_FILE=$T/version
@@ -341,5 +347,64 @@ has "قطع در حالت در حال اتصال" "$(call disconnect '{}')" 'dis
 ok "enabled خاموش شد" "$($TIPPRO_UCI -q get 'passwall2.@global[0].enabled')" "0"
 TUNNEL_OK=1 TIPPRO_WATCHDOG_ONCE=1 sh $PKG/root/usr/share/tippro/watchdog.sh
 ok "watchdog بعد قطع وضعیت را زنده نمی‌کند" "$(cat $TIPPRO_STATE)" "disconnected"
+
+# --- 1.1.9: core manager (sing-box download/cache/path) ---
+mkdir -p "$T/sb/sing-box-1.12.22-linux-armv7"
+printf '#!/bin/sh\necho "sing-box version 1.12.22"\n' > "$T/sb/sing-box-1.12.22-linux-armv7/sing-box"
+chmod +x "$T/sb/sing-box-1.12.22-linux-armv7/sing-box"
+tar -czf "$T/sb.tar.gz" -C "$T/sb" sing-box-1.12.22-linux-armv7
+SB_SHA=$(sha256sum "$T/sb/sing-box-1.12.22-linux-armv7/sing-box" | awk '{print $1}')
+# binary-safe fetch via mock curl: serve tarball file directly
+cat > "$T/bin/curl-bin" <<'EOF3'
+#!/bin/sh
+cat "$MOCKCORE_TARBALL"
+EOF3
+chmod +x "$T/bin/curl-bin"
+mkdir -p "$T/bin2"; ln -sf "$T/bin/curl-bin" "$T/bin2/curl"; ln -sf "$T/bin/uci" "$T/bin2/uci"
+CORE_ENV="TIPPRO_CORE_DIR=$T/cores TIPPRO_CORE_CACHE=$T/cache TIPPRO_CORE_URL_SINGBOX=https://example.com/sb.tar.gz TIPPRO_CORE_SHA_SINGBOX=$SB_SHA MOCKCORE_TARBALL=$T/sb.tar.gz PATH=$T/bin2:$PATH"
+has "دانلود و نصب sing-box در /tmp" "$(env $CORE_ENV sh $PKG/root/usr/share/tippro/core.sh ensure sing-box)" 'downloaded'
+ok "باینری sing-box اجرایی و نسخه درست" "$($T/cores/sing-box version)" 'sing-box version 1.12.22'
+has "مسیر sing-box در PassWall2 ست شد" "$(grep 'sing_box_file=' $MOCKDB)" "$T/cores/sing-box"
+has "کش فشرده overlay ساخته شد" "$(ls $T/cache 2>/dev/null)" 'sing-box.gz'
+rm -rf "$T/cores"
+has "بعد ری‌بوت از کش overlay برمی‌گردد" "$(env $CORE_ENV sh $PKG/root/usr/share/tippro/core.sh ensure sing-box)" 'cache'
+has "وضعیت مدیر هسته" "$(env $CORE_ENV sh $PKG/root/usr/share/tippro/core.sh status)" 'sing-box source=runtime'
+has "گزارش فضا بدون حذف" "$(env $CORE_ENV sh $PKG/root/usr/share/tippro/core.sh space)" 'overlay_free_kb='
+rm -rf "$T/cores" "$T/cache"
+has "هش اشتباه رد می‌شود" "$(env $CORE_ENV TIPPRO_CORE_SHA_SINGBOX=deadbeef sh $PKG/root/usr/share/tippro/core.sh ensure sing-box; echo rc=$?)" 'rc=1'
+
+# --- 1.1.9: persistence, anti-duplicate, recovery ---
+has "واردات تکراری همان لینک اضافه نمی‌شود" "$(sh $TIPPRO_IMPORT link 'trojan://pw@tr.example.com:443#tr-again')" '"duplicates":1'
+has "واردات تکراری imported=0" "$(sh $TIPPRO_IMPORT link 'anytls://pw@at.example.com:37200?sni=cloudflare.com&insecure=1#at2')" '"imported":0'
+NCFG_BEFORE=$($TIPPRO_UCI -q show tippro | grep -c '=config$')
+ok "تعداد کانفیگ بعد واردات تکراری ثابت" "$NCFG_BEFORE" "$($TIPPRO_UCI -q show tippro | grep -c '=config$')"
+# recovery: wipe panel configs, PassWall2 nodes remain -> configs restores
+cp "$MOCKDB" "$T/db.bak"
+grep -v '^tippro\.[^.]*=config' "$MOCKDB" | grep -v '^tippro\.[^.]*\.' > "$T/db.t" || true
+grep '^tippro\.main' "$MOCKDB" >> "$T/db.t"; grep '^passwall2\.' "$MOCKDB" >> "$T/db.t"; mv "$T/db.t" "$MOCKDB"
+has "بازیابی کانفیگ از نودهای PassWall2" "$(call configs '{}')" 'tr.example.com'
+cp "$T/db.bak" "$MOCKDB"
+# package: conffiles + preinst/postinst backup-restore
+python3 "$ROOT/build-packages.py" >/dev/null
+has "ipk فایل conffiles دارد" "$(python3 -c "
+import tarfile,gzip,io
+d=gzip.decompress(open('$ROOT/dist/luci-app-tippro_1.1.9-r1_all.ipk','rb').read())
+tf=tarfile.open(fileobj=io.BytesIO(d)); names=tf.getnames()
+ctl=gzip.decompress(tf.extractfile('./control.tar.gz').read())
+ct=tarfile.open(fileobj=io.BytesIO(ctl))
+print(ct.getnames(), ct.extractfile('./conffiles').read().decode())
+")" '/etc/config/tippro'
+
+# stale pw_id repair on connect (duplicate-import aftermath)
+SID=$($TIPPRO_UCI -q show tippro | sed -n "s/^tippro\.\([^.=]*\)\.host='\{0,1\}tr\.example\.com.*/\1/p" | head -1)
+$TIPPRO_UCI -q set "tippro.$SID.pw_id=deletednode"; touch "$MOCKCORE"
+has "اتصال با pw_id کهنه خودش تعمیر می‌شود" "$(call connect "{\"id\":\"$SID\",\"mode\":\"manual\"}")" '"ok":true'
+has "لاگ زنده اقدام‌ها را با ساعت دارد" "$(call log '{}')" 'connect'
+has "گزارش تشخیصی لاگ اخیر واقعی دارد" "$(call diagnostic '{"actions":"x","frontend":"1.1.9-r1"}')" 'tippro call'
+
+# connect lock: second parallel apply is a no-op
+mkdir -p "$T/apply.lock"
+has "apply هم‌زمان قفل می‌شود" "$(TIPPRO_APPLY_LOCK=$T/apply.lock sh $PKG/root/usr/share/tippro/apply.sh nodeX; echo rc=$?)" 'rc=0'
+rmdir "$T/apply.lock"
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

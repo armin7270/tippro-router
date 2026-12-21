@@ -11,8 +11,8 @@ class El {
     (kids || []).forEach(k => this.appendChild(k));
   }
   appendChild(k) { if (k != null) this.kids.push(k); return k; }
-  set innerHTML(v) { if (v === '') this.kids = []; }
-  get innerHTML() { return ''; }
+  set innerHTML(v) { this.kids = v === '' ? [] : [String(v)]; }
+  get innerHTML() { return this.kids.filter(k => typeof k === 'string').join(''); }
   setAttribute(k, v) { this.attrs[k] = v; }
   addEventListener(ev, fn) { this.listeners[ev] = fn; }
   focus() {}
@@ -30,6 +30,7 @@ class El {
   byText(t) { return this.findAll(e => e.kids.length && e.textContent === t); }
 }
 global.E = (tag, attrs, kids) => new El(tag, attrs, kids);
+global.sessionStorage = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = v; } };
 global.localStorage = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = v; } };
 global.document = { createElement: t => new El(t), execCommand: () => false, head: new El('head') };
 global.URL = { createObjectURL: () => 'blob:x', revokeObjectURL() {} };
@@ -70,22 +71,22 @@ const v = factory(view, rpc, ui);
 (async () => {
   const data = await v.load();
   const root = v.render(data);
-  ok('رندر فارسی و برند', root.textContent.includes('TipsTop') && root.textContent.includes('اتصال'));
-  ok('دیسک قطع با هاله قرمز', root.findAll(e => (e.className || '').includes('disc disconnected')).length === 1);
+  ok('رندر فارسی و برند', root.textContent.includes('psTop') && root.textContent.includes('اتصال'));
+  ok('دیسک قطع با هاله قرمز', root.findAll(e => (e.className || '').includes('discwrap disconnected')).length === 1);
   // language + theme toggles
-  root.byText('English')[0].click();
+  root.byText('EN')[0].click();
   ok('تغییر زبان به انگلیسی', root.textContent.includes('Connect'));
-  root.byText('فارسی')[0].click();
-  root.byText('تیره')[0].click();
+  root.byText('فا')[0].click();
+  root.byText('☾')[0].click();
   ok('حالت تیره', root.className.includes('dark'));
-  root.byText('روشن')[0].click();
+  root.byText('☀')[0].click();
   // mode seg + disc connect
   root.byText('مخصوص گیم')[0].click();
-  root.findAll(e => (e.className || '').startsWith('disc'))[0].click();
+  root.findAll(e => e.className === 'disc')[0].click();
   await new Promise(r => setTimeout(r, 10));
   ok('اتصال با دیسک', calls.some(c => c[0] === 'connect'));
   // 1.1.8: disc while connecting must disconnect, not re-connect
-  const disc2 = root.findAll(e => (e.className || '').startsWith('disc'))[0];
+  const disc2 = root.findAll(e => e.className === 'disc')[0];
   ok('دیسک در حال اتصال برچسب قطع دارد', disc2.textContent === 'قطع اتصال');
   disc2.click(); await new Promise(r => setTimeout(r, 10));
   ok('قطع اتصال در حالت connecting', calls.some(c => c[0] === 'disconnect'));

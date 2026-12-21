@@ -9,14 +9,22 @@ UPDATE=${TIPPRO_UPDATE:-/usr/share/tippro/update.sh}
 IRAN=${TIPPRO_IRAN:-/usr/share/tippro/iran-update.sh}
 DEVICE_ACTION=${TIPPRO_DEVICE_ACTION:-/usr/share/tippro/device-action.sh}
 LEASES=${TIPPRO_LEASES:-/tmp/dhcp.leases}
-LOGFILE=${TIPPRO_LOG:-/tmp/tippro.log}
+LOGFILE=${TIPPRO_LOG:-/usr/share/tippro/tippro.log}
 APPLY=${TIPPRO_APPLY:-/usr/share/tippro/apply.sh}
+CORE=${TIPPRO_CORE:-/usr/share/tippro/core.sh}
 EXITIP_CACHE=${TIPPRO_EXITIP_CACHE:-/tmp/tippro.exitip}
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 # Every backend call leaves a line in the live log; an empty log was
 # one of the reported symptoms (nothing ever wrote to it).
-tlog() { echo "$(date '+%F %T') tippro $*" >> "$LOGFILE" 2>/dev/null; }
+tlog() {
+	mkdir -p "$(dirname "$LOGFILE")" 2>/dev/null
+	echo "$(date '+%F %T') tippro $*" >> "$LOGFILE" 2>/dev/null
+	# cap persistent log at ~200KB (overlay-friendly)
+	if [ "$(wc -c < "$LOGFILE" 2>/dev/null || echo 0)" -gt 204800 ]; then
+		tail -n 400 "$LOGFILE" > "$LOGFILE.t" 2>/dev/null && mv "$LOGFILE.t" "$LOGFILE"
+	fi
+}
 
 has_passwall2() { [ -x "$PW_INIT" ] || [ -f /etc/config/passwall2 ] || [ -n "$TIPPRO_PW_PRESENT" ]; }
 has_xray() { command -v xray >/dev/null 2>&1 || [ -x /usr/bin/xray ]; }
@@ -77,7 +85,7 @@ list)
  "ping":{"id":"str"},"ping_all":{},"connect":{"id":"str","mode":"str"},
  "disconnect":{},"config_add":{"link":"str"},"config_delete":{"id":"str"},
  "subscription_update":{"url":"str"},"settings":{"key":"str","value":"str"},
- "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"selftest":{},"diagnostic":{"actions":"str","frontend":"str"},"update_check":{},"update_install":{}}
+ "device_action":{"mac":"str","action":"str","value":"str"},"iran_update":{},"connections":{},"selftest":{},"diagnostic":{"actions":"str","frontend":"str"},"update_check":{},"update_install":{},"core_install":{"core":"str"}}
 EOF
 	;;
 call)
@@ -88,6 +96,8 @@ call)
 		state=$(cat "$STATE" 2>/dev/null || echo disconnected)
 		pw=0; has_passwall2 && pw=1
 		xr=0; has_xray && xr=1
+		sb=0; { command -v sing-box >/dev/null 2>&1 || [ -x /tmp/tippro-cores/sing-box ]; } && sb=1
+		core_state=$(cat /tmp/tippro.core.state 2>/dev/null || echo idle)
 		core=0; core_running && core=1
 		pw_enabled=$("$UCI" -q get 'passwall2.@global[0].enabled')
 		# Never claim connected/connecting when PassWall2 is off or
@@ -102,8 +112,8 @@ call)
 		upd_avail=$(sed -n 's/.*"update_available":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_msg=$(sed -n 's/.*"message_fa":"\([^"]*\)".*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_at=$(sed -n 's/.*"checked_at":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
-		printf '{"state":"%s","passwall2":%s,"xray":%s,"core_running":%s,"pw_enabled":"%s","exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"update_message":"%s","update_checked_at":"%s","language":"%s","theme":"%s"}\n' \
-			"$state" "$pw" "$xr" "$core" "$pw_enabled" "$(json_escape "$ip")" \
+		printf '{"state":"%s","passwall2":%s,"xray":%s,"singbox":%s,"core_state":"%s","core_running":%s,"pw_enabled":"%s","exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"update_message":"%s","update_checked_at":"%s","language":"%s","theme":"%s"}\n' \
+			"$state" "$pw" "$xr" "$sb" "$(json_escape "$core_state")" "$core" "$pw_enabled" "$(json_escape "$ip")" \
 			"$("$UCI" -q get tippro.main.mode)" "$("$UCI" -q get tippro.main.selected)" \
 			"$("$UCI" -q get tippro.main.autostart)" "$("$UCI" -q get tippro.main.watchdog)" \
 			"$("$UCI" -q get tippro.main.iran_direct)" "$(cat "${TIPPRO_IRAN_AT:-/usr/share/tippro/iran-updated.at}" 2>/dev/null)" \
@@ -111,7 +121,30 @@ call)
 			"$(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)" "$("$UCI" -q get tippro.main.update_auto)" \
 			"$upd_latest" "${upd_avail:-0}" "$(json_escape "$upd_msg")" "$upd_at" "$("$UCI" -q get tippro.main.language)" "$("$UCI" -q get tippro.main.theme)"
 		;;
-	configs) printf '{"configs":%s}\n' "$(list_configs)" ;;
+	configs)
+		# Recovery (1.1.9): if the panel list is empty (config wiped
+		# by an update) but PassWall2 still has our TipPro nodes,
+		# mirror them back instead of showing an empty panel.
+		ncfg=$("$UCI" -q show tippro 2>/dev/null | grep -c '\.host=')
+		if [ "${ncfg:-0}" = 0 ]; then
+			"$UCI" -q show passwall2 2>/dev/null | sed -n "s/^passwall2\.\([^.=]*\)=nodes$/\1/p" | while read -r nid; do
+				[ "$("$UCI" -q get "passwall2.$nid.group")" = TipPro ] || continue
+				addr=$("$UCI" -q get "passwall2.$nid.address"); [ -n "$addr" ] || continue
+				nproto=$("$UCI" -q get "passwall2.$nid.protocol")
+				[ -n "$nproto" ] || nproto=$("$UCI" -q get "passwall2.$nid.singbox_protocol")
+				[ -n "$nproto" ] || nproto=$("$UCI" -q get "passwall2.$nid.xray_protocol")
+				id="pw$nid"
+				"$UCI" -q set "tippro.$id=config"
+				"$UCI" -q set "tippro.$id.name=$("$UCI" -q get "passwall2.$nid.remarks")"
+				"$UCI" -q set "tippro.$id.proto=${nproto:-node}"
+				"$UCI" -q set "tippro.$id.host=$addr"
+				"$UCI" -q set "tippro.$id.port=$("$UCI" -q get "passwall2.$nid.port")"
+				"$UCI" -q set "tippro.$id.pw_id=$nid"
+			done
+			"$UCI" -q commit tippro
+			tlog "configs recovered from PassWall2 nodes"
+		fi
+		printf '{"configs":%s}\n' "$(list_configs)" ;;
 	ping)
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 		host=$("$UCI" -q get "tippro.$id.host")
@@ -151,7 +184,32 @@ call)
 			[ -n "$link" ] && "$IMPORT" link "$link" >/dev/null 2>&1
 			pw_id=$("$UCI" -q get "tippro.$id.pw_id")
 		fi
-		if [ -z "$pw_id" ]; then printf '{"ok":false,"error":"node_missing"}\n'; exit 0; fi
+		if [ -n "$pw_id" ] && [ -z "$("$UCI" -q get "passwall2.$pw_id.address")" ]; then
+			# Stale node id (duplicate import / node deleted): repair
+			# by matching host+port among PassWall2 TipPro nodes.
+			tlog "connect: stale pw_id=$pw_id, repairing by host"
+			chost=$("$UCI" -q get "tippro.$id.host"); cport=$("$UCI" -q get "tippro.$id.port")
+			pw_id=""
+			for nid in $("$UCI" -q show passwall2 2>/dev/null | sed -n "s/^passwall2\.\([^.=]*\)=nodes$/\1/p"); do
+				if [ "$("$UCI" -q get "passwall2.$nid.address")" = "$chost" ] && [ "$("$UCI" -q get "passwall2.$nid.port")" = "$cport" ]; then
+					pw_id=$nid; "$UCI" -q set "tippro.$id.pw_id=$nid"; "$UCI" -q commit tippro; break
+				fi
+			done
+		fi
+		if [ -z "$pw_id" ]; then tlog "connect FAILED node_missing id=$id"; printf '{"ok":false,"error":"node_missing"}\n'; exit 0; fi
+		proto=$("$UCI" -q get "tippro.$id.proto")
+		need=""; case "$proto" in anytls|hysteria2|hy2|tuic) need=sing-box;; vless|vmess|trojan|ss) need=xray;; esac
+		if [ -n "$need" ] && ! "$CORE" status 2>/dev/null | grep -q "^$need source=\(system\|runtime\)"; then
+			# Core missing (sing-box could not fit overlay): download
+			# pinned official binary to /tmp in background, then apply.
+			# Connect must not hang the panel for the whole download.
+			echo connecting > "$STATE"
+			tlog "connect: $need missing, downloading core in background"
+			( if "$CORE" ensure "$need" >> "$LOGFILE" 2>&1; then
+				"$APPLY" "$pw_id" >> "$LOGFILE" 2>&1 && tlog "connect ok after core download node=$pw_id" || tlog "connect FAILED core_not_running after download node=$pw_id"
+			  else tlog "connect FAILED core download $need"; echo disconnected > "$STATE"; fi ) >/dev/null 2>&1 &
+			printf '{"ok":true,"state":"connecting","core_downloading":"%s"}\n' "$need"; exit 0
+		fi
 		echo connecting > "$STATE"
 		if "$APPLY" "$pw_id"; then
 			tlog "connect ok node=$pw_id core verified"
@@ -220,6 +278,10 @@ call)
 		val=$(printf '%s' "$input" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
 		"$DEVICE_ACTION" "$mac" "$action" "$val"
 		;;
+	core_install)
+		cn=$(printf '%s' "$input" | sed -n 's/.*"core":"\([^"]*\)".*/\1/p'); cn=${cn:-sing-box}
+		( "$CORE" ensure "$cn" >> "$LOGFILE" 2>&1; tlog "core_install $cn done rc=$?" ) >/dev/null 2>&1 &
+		printf '{"ok":true,"core":"%s","state":"downloading"}\n' "$(json_escape "$cn")" ;;
 	update_check) "$UPDATE" check ;;
 	update_install) "$UPDATE" install ;;
 	iran_update)
@@ -244,7 +306,7 @@ call)
 		[ -f /usr/share/rpcd/acl.d/luci-app-tippro.json ] && add "مجوز ACL پنل" 1 "موجود است" || add "مجوز ACL پنل" 0 "فایل ACL نیست"
 		has_passwall2 && add "PassWall2" 1 "نصب است" || add "PassWall2" 0 "نصب نیست"
 		has_xray && add "هسته Xray" 1 "نصب است" || add "هسته Xray" 0 "نصب نیست (برای anytls هسته sing-box لازم است)"
-		command -v sing-box >/dev/null 2>&1 && add "هسته sing-box" 1 "نصب است" || add "هسته sing-box" 0 "نصب نیست؛ کانفیگ anytls/hysteria2/tuic بدون آن وصل نمی‌شود"
+		"$CORE" status 2>/dev/null | grep -q '^sing-box source=\(system\|runtime\)' && add "هسته sing-box" 1 "آماده است" || add "هسته sing-box" 0 "هنوز نیست؛ با اتصال کانفیگ anytls خودش دانلود و نصب می‌شود (دکمه نصب هسته در تنظیمات)"
 		{ command -v curl >/dev/null 2>&1 || command -v uclient-fetch >/dev/null 2>&1; } && add "دانلود اشتراک (TLS)" 1 "ابزار دانلود هست" || add "دانلود اشتراک (TLS)" 0 "curl/uclient-fetch نیست"
 		[ -x "$IMPORT" ] && add "واردکننده کانفیگ" 1 "اجرایی است" || add "واردکننده کانفیگ" 0 "import.sh اجرایی نیست"
 		probe=$("$IMPORT" parse 'anytls://pw@probe.example.com:443#probe' 2>/dev/null)
@@ -266,7 +328,7 @@ call)
 		pwv=$(run_timeout 5 opkg status luci-app-passwall2 2>/dev/null | sed -n 's/^Version: //p' | head -1)
 		[ -n "$pwv" ] || pwv=$(apk info -v luci-app-passwall2 2>/dev/null | head -1)
 		xrv=$(run_timeout 3 xray version 2>/dev/null | head -1)
-		sbv=$(run_timeout 3 sing-box version 2>/dev/null | head -1)
+		sbv=$(run_timeout 3 sing-box version 2>/dev/null | head -1); [ -n "$sbv" ] || sbv=$(run_timeout 3 /tmp/tippro-cores/sing-box version 2>/dev/null | head -1)
 		wan_ip=""; gw=""
 		if command -v ubus >/dev/null 2>&1; then
 			wan_json=$(run_timeout 3 ubus call network.interface.wan status 2>/dev/null)
@@ -284,7 +346,7 @@ call)
 		self_summary=""
 		has_passwall2 && self_summary="${self_summary}passwall2=ok " || self_summary="${self_summary}passwall2=MISSING "
 		has_xray && self_summary="${self_summary}xray=ok " || self_summary="${self_summary}xray=MISSING "
-		command -v sing-box >/dev/null 2>&1 && self_summary="${self_summary}sing-box=ok " || self_summary="${self_summary}sing-box=MISSING "
+		"$CORE" status 2>/dev/null | grep -q '^sing-box source=\(system\|runtime\)' && self_summary="${self_summary}sing-box=ok " || self_summary="${self_summary}sing-box=MISSING "
 		[ -x "$IMPORT" ] && self_summary="${self_summary}import=ok " || self_summary="${self_summary}import=MISSING "
 		probe=$("$IMPORT" parse 'anytls://pw@probe.example.com:443#probe' 2>/dev/null)
 		case "$probe" in *'"count":1'*) self_summary="${self_summary}anytls_parse=ok";; *) self_summary="${self_summary}anytls_parse=FAILED";; esac
@@ -302,6 +364,9 @@ singbox_version: ${sbv:-not found}
 state: $(cat "$STATE" 2>/dev/null || echo disconnected)
 pw2_enabled=$("$UCI" -q get 'passwall2.@global[0].enabled') pw2_node=$("$UCI" -q get 'passwall2.@global[0].node') client_proxy=$("$UCI" -q get 'passwall2.@global[0].client_proxy') localhost_proxy=$("$UCI" -q get 'passwall2.@global[0].localhost_proxy') acl_enable=$("$UCI" -q get 'passwall2.@global[0].acl_enable') socks_enabled=$("$UCI" -q get 'passwall2.@global[0].socks_enabled')
 pw2_forwarding: tcp_redir=$("$UCI" -q get 'passwall2.@global_forwarding[0].tcp_redir_ports') udp_redir=$("$UCI" -q get 'passwall2.@global_forwarding[0].udp_redir_ports') tcp_way=$("$UCI" -q get 'passwall2.@global_forwarding[0].tcp_proxy_way') ipv6_tproxy=$("$UCI" -q get 'passwall2.@global_forwarding[0].ipv6_tproxy') start_delay=$("$UCI" -q get 'passwall2.@global_delay[0].start_delay')
+core_manager:
+$("$CORE" status 2>/dev/null)
+$("$CORE" space 2>/dev/null)
 core_process: xray_pid=$(pidof xray 2>/dev/null) singbox_pid=$(pidof sing-box 2>/dev/null) socks1070=$( (ss -lnt 2>/dev/null || netstat -lnt 2>/dev/null) | grep -c ':1070 ' )
 --- settings (secrets masked) ---
 mode=$("$UCI" -q get tippro.main.mode) selected=$("$UCI" -q get tippro.main.selected) view=$("$UCI" -q get tippro.main.view)

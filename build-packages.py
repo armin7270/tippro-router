@@ -5,13 +5,13 @@ import io, os, tarfile, gzip, hashlib
 BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luci-app-tippro")
 DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
 os.makedirs(DIST, exist_ok=True)
-VERSION = "1.1.8-r1"
+VERSION = "1.1.9-r1"
 EXEC = {"usr/libexec/rpcd/tippro", "etc/init.d/tippro",
         "usr/share/tippro/watchdog.sh", "usr/share/tippro/iran-update.sh",
         "usr/share/tippro/parse-link.sh", "usr/share/tippro/subscription.sh",
         "usr/share/tippro/device-action.sh", "usr/share/tippro/import.sh",
         "usr/share/tippro/update.sh", "usr/share/tippro/update-loop.sh",
-        "usr/share/tippro/boot.sh", "usr/share/tippro/apply.sh"}
+        "usr/share/tippro/boot.sh", "usr/share/tippro/apply.sh", "usr/share/tippro/core.sh"}
 
 files = {}  # arcname -> bytes
 for root, _dirs, names in os.walk(os.path.join(BASE, "root")):
@@ -69,6 +69,13 @@ depend = rpcd
 # panel renders (menu.d is read dynamically) while every ubus call
 # fails: dead buttons, no import, empty log. Standard luci.mk
 # postinst does exactly this killall -HUP rpcd. That was the bug.
+pre_install = b"""#!/bin/sh
+# Back up user config before unpack: configs/settings must survive
+# every update even if conffile handling fails on a firmware.
+R=${TIPPRO_ROOT:-}
+[ -f "$R/etc/config/tippro" ] && cp "$R/etc/config/tippro" /tmp/tippro-config-backup 2>/dev/null
+exit 0
+"""
 post_install = b"""#!/bin/sh
 # TIPPRO_ROOT is empty on the router; tests point it at a fake rootfs.
 R=${TIPPRO_ROOT:-}
@@ -83,6 +90,14 @@ echo "$(date '+%F %T') tippro postinst: rpcd HUP sent" >> /tmp/tippro.log 2>/dev
 # Auto-update defaults ON. An existing config (conffile) keeps the
 # user's toggle; only a missing option is filled in. Plain uci here
 # is safe -- the Kwrt shift error came from invoking init.d scripts.
+# Restore backed-up config if the update wiped it (no config
+# sections left but the backup had them).
+if [ -f /tmp/tippro-config-backup ] && grep -q "=config" /tmp/tippro-config-backup 2>/dev/null; then
+	if ! grep -q "=config" "$R/etc/config/tippro" 2>/dev/null; then
+		cp /tmp/tippro-config-backup "$R/etc/config/tippro" 2>/dev/null
+		echo "$(date '+%F %T') tippro postinst: user config restored from backup" >> /tmp/tippro.log 2>/dev/null
+	fi
+fi
 if command -v uci >/dev/null 2>&1; then
 	[ -n "$(uci -q get tippro.main.update_auto)" ] || uci -q set tippro.main.update_auto=1
 	[ -n "$(uci -q get tippro.main.update_check_hours)" ] || uci -q set tippro.main.update_check_hours=6
@@ -101,7 +116,7 @@ if [ -z "$TIPPRO_POSTINST_NOSTART" ]; then
 fi
 exit 0
 """
-apk_members = [(".PKGINFO", pkginfo, 0o644), (".post-install", post_install, 0o755)] + \
+apk_members = [(".PKGINFO", pkginfo, 0o644), (".pre-install", pre_install, 0o755), (".post-install", post_install, 0o755)] + \
               [(arc, data, 0o755 if arc in EXEC else 0o644) for arc, data in sorted(files.items())]
 apk_path = os.path.join(DIST, f"luci-app-tippro_{VERSION}_all.apk")
 with open(apk_path, "wb") as f:
@@ -116,8 +131,14 @@ Maintainer: TipsTopNetwork
 Section: luci
 Description: TipPro Router panel (TipsTopNetwork)
 """.encode()
+# conffiles: opkg must preserve /etc/config/tippro (user configs +
+# settings) across upgrades. Without this file opkg overwrote it
+# with package defaults and the panel list came up empty (1.1.8).
+conffiles = b"/etc/config/tippro\n"
 control_tar = gzip.compress(tar_bytes([("./", b"", 0o755),
                                        ("./control", control, 0o644),
+                                       ("./conffiles", conffiles, 0o644),
+                                       ("./preinst", pre_install, 0o755),
                                        ("./postinst", post_install, 0o755)]), mtime=0)
 data_tar = gzip.compress(tar_bytes(data_members()), mtime=0)
 ipk_path = os.path.join(DIST, f"luci-app-tippro_{VERSION}_all.ipk")

@@ -2,15 +2,24 @@
 # Keep tunnel alive: only when user connected (state connecting/connected
 # or PassWall2 enabled with a node). Probe goes THROUGH the PassWall2
 # SOCKS port when curl exists, so direct internet cannot fake "connected".
-LOG=${TIPPRO_LOG:-/tmp/tippro.log}
+LOG=${TIPPRO_LOG:-/usr/share/tippro/tippro.log}
 STATE=${TIPPRO_STATE:-/tmp/tippro.state}
 UCI=${TIPPRO_UCI:-uci}
 PW_INIT=${TIPPRO_PW_INIT:-/etc/init.d/passwall2}
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') [watchdog] $*" >> "$LOG"; }
 probe() {
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsS --max-time 8 --socks5-hostname 127.0.0.1:1070 \
-			-o /dev/null http://connectivitycheck.gstatic.com/generate_204 2>/dev/null
+		# Several independent targets through the tunnel; any one
+		# success = tunnel alive. One flaky endpoint must not flap
+		# the state or trigger restarts (real log: probe
+		# failed/recovered every few minutes while connected).
+		for url in http://connectivitycheck.gstatic.com/generate_204 \
+			http://cp.cloudflare.com/generate_204 \
+			http://www.msftconnecttest.com/connecttest.txt; do
+			curl -fsS --max-time 6 --socks5-hostname 127.0.0.1:1070 \
+				-o /dev/null "$url" 2>/dev/null && return 0
+		done
+		return 1
 	else
 		# No curl: process presence only, never claim traffic proof.
 		pidof xray >/dev/null 2>&1 || pidof sing-box >/dev/null 2>&1
@@ -37,9 +46,11 @@ while :; do
 		fi
 	else
 		want_connected || { [ -n "$TIPPRO_WATCHDOG_ONCE" ] && exit 0; sleep 30; continue; }
-		fails=$((fails+1)); echo connecting > "$STATE"
+		fails=$((fails+1))
+		# One failed probe is noise: keep showing connected.
+		[ "$fails" -ge 2 ] && echo connecting > "$STATE"
 		log "probe failed ($fails), backoff ${backoff}s"
-		if [ "$fails" -ge 2 ] && [ -x "$PW_INIT" ]; then
+		if [ "$fails" -ge 3 ] && [ -x "$PW_INIT" ]; then
 			log "reconnecting via PassWall2"; "$PW_INIT" restart >/dev/null 2>&1; sleep 5
 		fi
 		[ -n "$TIPPRO_WATCHDOG_ONCE" ] && exit 1

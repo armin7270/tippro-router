@@ -10,7 +10,7 @@ UCI=${TIPPRO_UCI:-uci}
 UPDATE=${TIPPRO_UPDATE:-/usr/share/tippro/update.sh}
 SELF=${TIPPRO_UPDATE_LOOP:-/usr/share/tippro/update-loop.sh}
 LOCK=${TIPPRO_UPDATE_LOOP_LOCK:-/tmp/tippro-update-loop.lock}
-LOG=${TIPPRO_LOG:-/tmp/tippro.log}
+LOG=${TIPPRO_LOG:-/usr/share/tippro/tippro.log}
 
 # Single instance: postinst, procd and a manual start must not stack.
 if [ -z "${TIPPRO_LOOP_LOCKED:-}" ]; then

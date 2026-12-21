@@ -24,9 +24,23 @@
 UCI=${TIPPRO_UCI:-uci}
 PW_INIT=${TIPPRO_PW_INIT:-/etc/init.d/passwall2}
 GEO_DIR=${TIPPRO_GEO_DIR:-/usr/share/v2ray}
-LOG=${TIPPRO_LOG:-/tmp/tippro.log}
+LOG=${TIPPRO_LOG:-/usr/share/tippro/tippro.log}
 pw_id=$1
 [ -n "$pw_id" ] || exit 1
+# Connect lock: repeated/parallel connects used to stack apply runs
+# and restart PassWall2 over each other. One apply at a time; a
+# concurrent call is a no-op success (the running one applies the
+# same node), stale locks (>120s) are broken.
+LOCK=${TIPPRO_APPLY_LOCK:-/tmp/tippro.apply.lock}
+if ! mkdir "$LOCK" 2>/dev/null; then
+	age=$(( $(date +%s) - $(date -r "$LOCK" +%s 2>/dev/null || echo 0) ))
+	if [ "$age" -lt 120 ]; then
+		echo "$(date '+%F %T') tippro apply: already running, skipping duplicate" >> "$LOG" 2>/dev/null
+		exit 0
+	fi
+	rmdir "$LOCK" 2>/dev/null; mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
 
 setv() { "$UCI" -q set "$1=$2"; }
 

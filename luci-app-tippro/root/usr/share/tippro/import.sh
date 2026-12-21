@@ -16,7 +16,7 @@ SUB_LUA=${TIPPRO_SUBSCRIBE_LUA:-/usr/share/passwall2/subscribe.lua}
 GROUP=${TIPPRO_GROUP:-TipPro}
 
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-tlog() { echo "$(date '+%F %T') tippro import $*" >> "${TIPPRO_LOG:-/tmp/tippro.log}" 2>/dev/null; }
+tlog() { echo "$(date '+%F %T') tippro import $*" >> "${TIPPRO_LOG:-/usr/share/tippro/tippro.log}" 2>/dev/null; }
 fail() { tlog "FAILED $1 $2"; printf '{"ok":false,"error":"%s","detail":"%s"}\n' "$1" "$(json_escape "$2")"; exit 0; }
 
 urldecode() {
@@ -158,7 +158,60 @@ if [ "$mode" = parse ]; then
 	printf '{"ok":true,"count":%s,"unsupported":"%s"}\n' "$count" "$(json_escape "$unsupported")"
 	exit 0
 fi
+# Anti-duplicate (1.1.9): same link, or same proto+host+port+credential
+# (uuid/userinfo), must never be added twice. Re-importing after an
+# update used to duplicate every config (VLESS appeared twice).
+link_key() {
+	parsed=$(parse_one "$1") || return 1
+	proto=$(printf '%s' "$parsed" | cut -f1); host=$(printf '%s' "$parsed" | cut -f3); port=$(printf '%s' "$parsed" | cut -f4)
+	if [ "$proto" = vmess ]; then
+		cred=$(printf '%s' "$1" | sed 's|^vmess://||; s|#.*||' | b64decode | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+	else
+		cred=$(printf '%s' "$1" | sed 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||; s|#.*||' | sed -n 's|^\([^@/]*\)@.*|\1|p')
+	fi
+	printf '%s|%s|%s|%s' "$proto" "$host" "$port" "$cred"
+}
+existing_keys=''
+for id in $($UCI -q show tippro 2>/dev/null | sed -n "s/^tippro\.\([^.=]*\)=config$/\1/p"); do
+	k=$($UCI -q get "tippro.$id.key")
+	if [ -z "$k" ]; then
+		l=$($UCI -q get "tippro.$id.link")
+		[ -n "$l" ] && k=$(link_key "$l")
+		[ -n "$k" ] || k="$($UCI -q get "tippro.$id.proto")|$($UCI -q get "tippro.$id.host")|$($UCI -q get "tippro.$id.port")|"
+	fi
+	existing_keys="${existing_keys}${k}
+"
+done
+deduped=''; dup=0; seen=''
+oldIFS=$IFS; IFS='
+'
+for line in $valid; do
+	[ -n "$line" ] || continue
+	k=$(link_key "$line")
+	# match full key, or legacy key without credential
+	case "
+$existing_keys$seen" in *"
+$k
+"*) dup=$((dup+1)); continue;; esac
+	case "
+$existing_keys" in *"
+${k%|*}|
+"*) dup=$((dup+1)); continue;; esac
+	seen="${seen}${k}
+"
+	deduped="${deduped}${line}
+"
+done
+IFS=$oldIFS
+valid=$deduped
+count=$(printf '%s' "$valid" | grep -c '://')
 imported=$count
+if [ "$count" = 0 ] && [ "$dup" -gt 0 ]; then
+	total=$($UCI -q show tippro 2>/dev/null | grep -c '=config$')
+	tlog "ok imported=0 duplicates=$dup total=$total"
+	printf '{"ok":true,"imported":0,"duplicates":%s,"passwall2_nodes":0,"total":%s,"unsupported":"%s","warning":""}\n' "$dup" "$total" "$(json_escape "$unsupported")"
+	exit 0
+fi
 [ "$count" -gt 0 ] || fail no_valid_links "هیچ کانفیگ معتبری در متن پیدا نشد${unsupported:+ (پشتیبانی‌نشده: $unsupported)}"
 
 # 1) Real PassWall2 nodes via its own importer.
@@ -216,11 +269,12 @@ for line in $valid; do
 	$UCI -q set "tippro.$id.host=$host"
 	$UCI -q set "tippro.$id.port=$port"
 	$UCI -q set "tippro.$id.link=$line"
+	$UCI -q set "tippro.$id.key=$(link_key "$line")"
 done
 IFS=$oldIFS
 $UCI -q commit tippro
 
 total=$($UCI -q show tippro 2>/dev/null | grep -c '=config$')
 tlog "ok imported=$imported passwall2_nodes=${pw_count:-0} total=$total unsupported=$unsupported warning=$pw_error"
-printf '{"ok":true,"imported":%s,"passwall2_nodes":%s,"total":%s,"unsupported":"%s","warning":"%s"}\n' \
-	"$imported" "${pw_count:-0}" "$total" "$(json_escape "$unsupported")" "$pw_error"
+printf '{"ok":true,"imported":%s,"duplicates":%s,"passwall2_nodes":%s,"total":%s,"unsupported":"%s","warning":"%s"}\n' \
+	"$imported" "$dup" "${pw_count:-0}" "$total" "$(json_escape "$unsupported")" "$pw_error"

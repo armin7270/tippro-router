@@ -4,7 +4,7 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.1.8-r1';
+var TP_FRONTEND = '1.1.9-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 var TP_ACTIONS = [];
 function tpNote(what) {
@@ -53,7 +53,7 @@ var I18N = {
 		updateFailed:'بررسی آپدیت ناموفق بود؛ اینترنت روتر را چک کن.',
 		pasteFail:'مرورگر روی این آدرس (HTTP) اجازه خواندن کلیپ‌بورد نمی‌دهد؛ لینک را دستی با Ctrl+V در کادر بچسبان.',
 		emptyAdd:'اول لینک اشتراک یا کانفیگ را وارد کن.', imported:'کانفیگ وارد شد', importFail:'واردات ناموفق بود',
-		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', selftest:'خودآزمایی پنل', diag:'گزارش تشخیصی برای آنا', diagDesc:'با یک لمس گزارش کامل (نسخه، روتر، شبکه، خطاها و لاگ) ساخته می‌شود؛ هیچ رمز و لینک اشتراکی داخلش نیست. کپی کن و برای آنا بفرست.', diagMaking:'در حال ساخت گزارش…', diagCopied:'گزارش کپی شد؛ برای آنا بفرست.', diagCopyFail:'کپی خودکار نشد؛ متن انتخاب شد، با Ctrl+C کپی کن.', backendDead:'بک‌اند پنل روی روتر پاسخ نمی‌دهد. روتر را یک بار ری‌بوت کن و دوباره این صفحه را باز کن؛ اگر باز هم همین بود از همین صفحه عکس بفرست.', retry:'تلاش دوباره', pasteHint:'کادر انتخاب شد؛ حالا Ctrl+V را بزن تا لینک بچسبد، بعد ذخیره را بزن.', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
+		qrFail:'QR خوانده نشد؛ متن لینک را دستی بچسبان.', selftest:'خودآزمایی پنل', diag:'گزارش تشخیصی برای آنا', diagDesc:'با یک لمس گزارش کامل (نسخه، روتر، شبکه، خطاها و لاگ) ساخته می‌شود؛ هیچ رمز و لینک اشتراکی داخلش نیست. کپی کن و برای آنا بفرست.', diagMaking:'در حال ساخت گزارش…', diagCopied:'گزارش کپی شد؛ برای آنا بفرست.', diagCopyFail:'کپی خودکار نشد؛ متن انتخاب شد، با Ctrl+C کپی کن.', backendDead:'بک‌اند پنل روی روتر پاسخ نمی‌دهد. روتر را یک بار ری‌بوت کن و دوباره این صفحه را باز کن؛ اگر باز هم همین بود از همین صفحه عکس بفرست.', retry:'تلاش دوباره', pasteHint:'کادر انتخاب شد؛ حالا Ctrl+V را بزن تا لینک بچسبد، بعد ذخیره را بزن.', core:'هسته sing-box (AnyTLS)', coreDesc:'برای کانفیگ‌های AnyTLS لازم است؛ اگر روی روتر نباشد خودش دانلود و نصب می‌شود و بعد هر ری‌بوت خودکار برمی‌گردد.', coreInstall:'نصب / بررسی هسته', coreReady:'آماده است', coreMissing:'هنوز نصب نیست', coreDownloading:'در حال دانلود هسته…', nodeMissing:'برای این کانفیگ نود PassWall2 ساخته نشد؛ هسته لازم (Xray یا sing-box) روی روتر نیست یا پروتکل پشتیبانی نمی‌شود.' },
 	en: { dir:'ltr', connect:'Connect', disconnect:'Disconnect', connecting:'Connecting…', connected:'Connected', disconnected:'Disconnected',
 		auto:'Auto connect', manual:'Manual', fastest:'Fastest', gaming:'Gaming', balance:'Balance',
 		configs:'Configs', devices:'Devices', settings:'Settings', log:'Live log', search:'Search…',
@@ -74,43 +74,132 @@ var I18N = {
 		updateFailed:'Update check failed; check the router internet.',
 		pasteFail:'Browser blocks clipboard on this HTTP address; paste manually with Ctrl+V.',
 		emptyAdd:'Enter a subscription or config link first.', imported:'configs imported', importFail:'Import failed',
-		qrFail:'QR could not be read; paste the link text manually.', selftest:'Panel self-test', diag:'Diagnostic report for Ana', diagDesc:'One tap builds a full report (versions, router, network, errors, log); no passwords or subscription links inside. Copy and send it to Ana.', diagMaking:'Building report…', diagCopied:'Report copied; send it to Ana.', diagCopyFail:'Auto-copy failed; text selected, copy with Ctrl+C.', backendDead:'Panel backend is not responding on the router. Reboot the router once and reopen this page.', retry:'Retry', pasteHint:'Field focused; press Ctrl+V to paste, then Save.', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
+		qrFail:'QR could not be read; paste the link text manually.', selftest:'Panel self-test', diag:'Diagnostic report for Ana', diagDesc:'One tap builds a full report (versions, router, network, errors, log); no passwords or subscription links inside. Copy and send it to Ana.', diagMaking:'Building report…', diagCopied:'Report copied; send it to Ana.', diagCopyFail:'Auto-copy failed; text selected, copy with Ctrl+C.', backendDead:'Panel backend is not responding on the router. Reboot the router once and reopen this page.', retry:'Retry', pasteHint:'Field focused; press Ctrl+V to paste, then Save.', core:'sing-box core (AnyTLS)', coreDesc:'Required for AnyTLS configs; if missing it downloads and installs itself and returns automatically after every reboot.', coreInstall:'Install / check core', coreReady:'Ready', coreMissing:'Not installed yet', coreDownloading:'Downloading core…', nodeMissing:'No PassWall2 node could be created; required core (Xray/sing-box) missing or protocol unsupported.' }
 };
 
 var CSS = `
-.tp{--bg:#F6F8FB;--surface:#fff;--text:#0E1A2B;--muted:#5B718C;--accent:#2196F3;--border:rgba(14,26,43,.08);
---shadow:0 12px 32px rgba(14,26,43,.10),0 2px 8px rgba(14,26,43,.06);font-family:Vazirmatn,system-ui,sans-serif;color:var(--text)}
-.tp.dark{--bg:#0A1F44;--surface:#163468;--text:#E8EEF7;--muted:#8CA3BF;--border:rgba(255,255,255,.10);
---shadow:0 12px 32px rgba(0,0,0,.35),0 2px 8px rgba(0,0,0,.25)}
-.tp .card{background:var(--surface);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow);
-padding:16px;margin:12px 0;backdrop-filter:blur(12px) saturate(1.4)}
-.tp .head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.tp .word{font-weight:800;font-size:22px}.tp .word b{color:var(--accent)}
-.tp .seg{display:inline-flex;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px}
-.tp .seg button{border:0;background:transparent;color:var(--muted);border-radius:999px;padding:6px 14px;cursor:pointer;font-weight:600}
-.tp .seg button.on{background:var(--accent);color:#fff;box-shadow:0 4px 14px rgba(33,150,243,.4)}
-.tp .disc{width:150px;height:150px;border-radius:50%;margin:18px auto;display:flex;align-items:center;justify-content:center;
-font-weight:800;font-size:18px;color:#fff;cursor:pointer;border:1px solid rgba(255,255,255,.5);
-background:radial-gradient(circle at 35% 30%,#7FC4FF,#2F7FE0 55%,#174A9E);box-shadow:0 18px 40px rgba(23,74,158,.45),inset 0 2px 6px rgba(255,255,255,.6)}
-.tp .disc.disconnected{box-shadow:0 0 0 6px rgba(255,51,68,.25),0 18px 40px rgba(23,74,158,.45)}
-.tp .disc.connecting{box-shadow:0 0 0 6px rgba(245,158,11,.45),0 18px 40px rgba(23,74,158,.45);animation:tpulse 1.2s infinite}
-.tp .disc.connected{box-shadow:0 0 0 6px rgba(34,197,94,.35),0 18px 40px rgba(23,74,158,.45);animation:tpulse 2.6s infinite}
-@keyframes tpulse{50%{transform:scale(1.03)}}
-.tp .cfg{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--border);border-radius:16px;margin:8px 0;background:var(--surface);box-shadow:var(--shadow)}
-.tp .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-.tp .grid .cfg{flex-direction:column;text-align:center}
-.tp .ping{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent)}
-.tp button.act{background:var(--accent);color:#fff;border:0;border-radius:14px;padding:9px 18px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(33,150,243,.35)}
-.tp button.ghost{background:transparent;color:var(--text);border:1px solid var(--border);border-radius:14px;padding:8px 14px;cursor:pointer}
-.tp input[type=text],.tp input[type=search]{width:100%;padding:10px;border-radius:12px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
-.tp .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
-.tp .muted{color:var(--muted);font-size:13px}
-.tp .switch{width:52px;height:30px;border-radius:999px;background:rgba(128,128,128,.35);position:relative;cursor:pointer;flex:none}
-.tp .switch:after{content:'';position:absolute;top:3px;inset-inline-start:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 2px 6px rgba(0,0,0,.25)}
-.tp .switch.on{background:#22C55E}.tp .switch.on:after{transform:translateX(22px)}
-[dir=rtl] .tp .switch.on:after{transform:translateX(-22px)}
-.tp pre{white-space:pre-wrap;direction:ltr;text-align:left;font-size:12px;max-height:260px;overflow:auto}
-.tp .warn{background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.5);border-radius:14px;padding:12px;margin:10px 0}
+.tp{--bg:#EDF2F8;--surface:rgba(255,255,255,.82);--surface2:#fff;--text:#0E1A2B;--muted:#5B718C;--accent:#2196F3;
+--border:rgba(14,26,43,.09);--shadow:0 18px 42px rgba(23,74,158,.14),0 4px 14px rgba(14,26,43,.08),inset 0 1px 0 rgba(255,255,255,.9);
+--btn-shadow:0 8px 20px rgba(33,150,243,.35),inset 0 1px 0 rgba(255,255,255,.45);
+font-family:Vazirmatn,system-ui,-apple-system,sans-serif;color:var(--text);max-width:980px;margin:0 auto;padding:14px 14px 28px;box-sizing:border-box;
+background:radial-gradient(720px 420px at 50% -60px,rgba(56,189,248,.22),transparent 65%),linear-gradient(180deg,#F6F8FB,var(--bg));border-radius:24px}
+.tp.dark{--bg:#071633;--surface:rgba(22,52,104,.72);--surface2:#163468;--text:#E8EEF7;--muted:#8CA3BF;--border:rgba(255,255,255,.11);
+--shadow:0 18px 42px rgba(0,0,0,.45),0 4px 14px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.14);
+background:radial-gradient(720px 420px at 50% -60px,rgba(33,150,243,.28),transparent 65%),linear-gradient(180deg,#0A1F44,#071633)}
+.tp *{box-sizing:border-box}
+.tp .card{background:var(--surface);border:1px solid var(--border);border-radius:22px;box-shadow:var(--shadow);
+padding:18px;margin:12px 0;backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5)}
+.tp .head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tp .brand{display:flex;align-items:center;gap:11px;flex:1 1 auto;min-width:0}
+.tp .brand svg{flex:none;padding:7px 8px;border-radius:14px;background:linear-gradient(145deg,#0B2A5B,#071A3A);box-shadow:0 8px 18px rgba(11,42,91,.4),inset 0 1px 0 rgba(255,255,255,.35)}
+.tp .word{font-weight:800;font-size:23px;letter-spacing:-.3px;white-space:nowrap;line-height:1.15}
+.tp .word b{background:linear-gradient(90deg,#2196F3,#22D3EE);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tp .word .dot{color:#FF3344}
+.tp .sub{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.tp .ver{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tp .roundbtns{display:flex;gap:10px;align-items:center}
+.tp .roundbtn{width:48px;height:48px;border-radius:50%;border:1px solid rgba(255,138,30,.45);cursor:pointer;color:#fff;
+font-weight:800;font-size:14px;background:linear-gradient(145deg,#35B6E9,#2196F3 55%,#1565C0);
+box-shadow:0 8px 18px rgba(33,150,243,.4),inset 0 2px 4px rgba(255,255,255,.55),inset 0 -3px 6px rgba(0,0,0,.18);transition:transform .15s}
+.tp .roundbtn:active{transform:scale(.94)}
+.tp .nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:var(--bg);border:1px solid var(--border);
+border-radius:999px;padding:4px;box-shadow:inset 0 2px 6px rgba(14,26,43,.08)}
+.tp.dark .nav{background:rgba(7,22,51,.65)}
+.tp .nav button{border:0;background:transparent;color:var(--muted);border-radius:999px;padding:10px 4px;cursor:pointer;
+font-weight:700;font-size:14px;font-family:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:.2s}
+.tp .nav button.on{background:linear-gradient(145deg,#35B6E9,#2196F3 60%,#1E88E5);color:#fff;
+box-shadow:0 6px 16px rgba(33,150,243,.45),inset 0 1px 0 rgba(255,255,255,.5)}
+.tp .seg{display:inline-flex;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px;flex-wrap:wrap}
+.tp.dark .seg{background:rgba(7,22,51,.65)}
+.tp .seg button{border:0;background:transparent;color:var(--muted);border-radius:999px;padding:8px 16px;cursor:pointer;
+font-weight:700;font-size:13.5px;font-family:inherit;white-space:nowrap;transition:.2s}
+.tp .seg button.on{background:linear-gradient(145deg,#35B6E9,#2196F3 60%,#1E88E5);color:#fff;box-shadow:0 5px 14px rgba(33,150,243,.45),inset 0 1px 0 rgba(255,255,255,.5)}
+.tp .hero{text-align:center;padding:26px 18px 22px}
+.tp .discwrap{position:relative;width:196px;height:196px;margin:6px auto 4px}
+.tp .disc{position:absolute;inset:23px;border-radius:50%;display:flex;align-items:center;justify-content:center;text-align:center;
+font-weight:800;font-size:19px;color:#fff;cursor:pointer;user-select:none;
+border:1.5px solid rgba(255,255,255,.55);
+background:radial-gradient(circle at 34% 26%,rgba(255,255,255,.85),rgba(255,255,255,0) 42%),radial-gradient(circle at 50% 45%,#7FC4FF,#2F7FE0 58%,#174A9E);
+box-shadow:0 24px 48px rgba(23,74,158,.5),0 6px 16px rgba(23,74,158,.35),inset 0 3px 8px rgba(255,255,255,.65),inset 0 -14px 26px rgba(10,31,68,.45);transition:transform .15s}
+.tp .disc:active{transform:scale(.96)}
+.tp .discwrap:before{content:'';position:absolute;inset:8px;border-radius:50%;border:3px solid #FF8A1E;opacity:.9;
+box-shadow:0 0 22px rgba(255,138,30,.35)}
+.tp .discwrap.disconnected:after{content:'';position:absolute;inset:0;border-radius:50%;
+box-shadow:0 0 0 5px rgba(255,51,68,.28),0 0 34px rgba(255,51,68,.35)}
+.tp .discwrap.connecting:after{content:'';position:absolute;inset:0;border-radius:50%;
+border:5px solid rgba(245,158,11,.25);border-top-color:#F59E0B;animation:tspin 1.1s linear infinite;
+box-shadow:0 0 30px rgba(245,158,11,.4)}
+.tp .discwrap.connected:after{content:'';position:absolute;inset:0;border-radius:50%;
+box-shadow:0 0 0 5px rgba(34,197,94,.35),0 0 40px rgba(34,197,94,.5);animation:tpulse 2.6s ease-in-out infinite}
+@keyframes tspin{to{transform:rotate(360deg)}}
+@keyframes tpulse{50%{box-shadow:0 0 0 9px rgba(34,197,94,.18),0 0 54px rgba(34,197,94,.65)}}
+.tp .state{font-size:26px;font-weight:800;margin-top:10px}
+.tp .state.connected{color:#16A34A}.tp.dark .state.connected{color:#22C55E}
+.tp .state.connecting{color:#D97706}.tp.dark .state.connecting{color:#F59E0B}
+.tp .exitip{display:inline-block;margin-top:8px;padding:5px 14px;border-radius:10px;font-variant-numeric:tabular-nums;
+direction:ltr;font-weight:700;color:var(--accent);background:rgba(33,150,243,.12);border:1px solid rgba(33,150,243,.35)}
+.tp .modes{margin-top:18px}
+.tp .modes h4{margin:0 0 10px;font-size:14px;color:var(--muted)}
+.tp .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.tp .toolbar .spacer{flex:1}
+.tp .cfg{display:flex;align-items:center;gap:12px;padding:13px 15px;border:1px solid var(--border);border-radius:18px;
+margin:9px 0;background:var(--surface2);box-shadow:0 8px 22px rgba(23,74,158,.10),inset 0 1px 0 rgba(255,255,255,.7)}
+.tp.dark .cfg{box-shadow:0 8px 22px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.1)}
+.tp .cfg.sel{border-color:rgba(33,150,243,.65);box-shadow:0 0 0 2px rgba(33,150,243,.3),0 10px 24px rgba(33,150,243,.22)}
+.tp .flag{width:42px;height:42px;flex:none;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:21px;
+background:linear-gradient(145deg,rgba(56,189,248,.25),rgba(33,150,243,.12));border:1px solid rgba(33,150,243,.3)}
+.tp .cfg .meta{flex:1;min-width:0}
+.tp .cfg .meta b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp .cfg .meta .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:start}
+.tp .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+.tp .grid .cfg{flex-direction:column;text-align:center;margin:0;align-items:center}
+.tp .grid .cfg .meta{width:100%}
+.tp .grid .cfg .acts{justify-content:center}
+.tp .acts{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.tp .ping{font-variant-numeric:tabular-nums;font-weight:800;color:var(--accent);white-space:nowrap;direction:ltr}
+.tp .proto{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.4px;
+color:#fff;background:linear-gradient(145deg,#8D7CFF,#6D5DF0);direction:ltr}
+.tp button.act{background:linear-gradient(145deg,#35B6E9,#2196F3 60%,#1E88E5);color:#fff;border:0;border-radius:14px;
+padding:10px 18px;font-weight:800;font-size:13.5px;cursor:pointer;font-family:inherit;box-shadow:var(--btn-shadow);white-space:nowrap;transition:transform .15s}
+.tp button.act:active{transform:scale(.96)}
+.tp button.act:disabled{opacity:.55;cursor:wait}
+.tp button.ghost{background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:14px;
+padding:9px 15px;cursor:pointer;font-weight:700;font-size:13.5px;font-family:inherit;white-space:nowrap;
+box-shadow:0 4px 12px rgba(23,74,158,.10),inset 0 1px 0 rgba(255,255,255,.7);transition:transform .15s}
+.tp button.ghost:active{transform:scale(.96)}
+.tp input[type=text],.tp input[type=search],.tp textarea{width:100%;padding:11px 14px;border-radius:14px;
+border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:inherit;font-size:14px;outline:none}
+.tp input:focus,.tp textarea:focus{border-color:rgba(33,150,243,.7);box-shadow:0 0 0 3px rgba(33,150,243,.2)}
+.tp .row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 2px;border-bottom:1px solid var(--border)}
+.tp .row:last-child{border-bottom:0}
+.tp .row .grow{flex:1;min-width:0}
+.tp .muted{color:var(--muted);font-size:13px;line-height:1.7}
+.tp .switch{width:54px;height:31px;border-radius:999px;background:rgba(128,140,160,.4);position:relative;cursor:pointer;flex:none;
+box-shadow:inset 0 2px 5px rgba(0,0,0,.22);transition:.25s}
+.tp .switch:after{content:'';position:absolute;top:3px;inset-inline-start:3px;width:25px;height:25px;border-radius:50%;
+background:linear-gradient(145deg,#fff,#D9E4F2);transition:.25s;box-shadow:0 3px 8px rgba(0,0,0,.3)}
+.tp .switch.on{background:linear-gradient(145deg,#2BD968,#16A34A)}
+.tp .switch.on:after{transform:translateX(23px)}
+[dir=rtl] .tp .switch.on:after{transform:translateX(-23px)}
+.tp pre{white-space:pre-wrap;word-break:break-word;direction:ltr;text-align:left;font-size:12px;max-height:300px;overflow:auto;
+background:rgba(7,22,51,.06);border:1px solid var(--border);border-radius:14px;padding:12px}
+.tp.dark pre{background:rgba(0,0,0,.3)}
+.tp .warn{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.55);border-radius:16px;padding:13px 16px;margin:12px 0;font-weight:600}
+@media (max-width:640px){
+ .tp{padding:10px 8px 22px;border-radius:18px}
+ .tp .card{padding:14px;border-radius:18px}
+ .tp .word{font-size:19px}.tp .sub{display:none}
+ .tp .roundbtn{width:44px;height:44px}
+ .tp .nav button{font-size:12.5px;padding:9px 2px}
+ .tp .discwrap{width:176px;height:176px}
+ .tp .cfg{flex-wrap:wrap}
+ .tp .row{flex-wrap:wrap}
+ .tp .seg button{padding:7px 11px}
+ .tp .ver{display:none}
+ .tp .modes .seg{display:grid;grid-template-columns:1fr 1fr;width:100%}
+ .tp .head{gap:9px}
+}
+@media (prefers-reduced-motion:reduce){.tp *{animation:none!important;transition:none!important}}
 `;
 
 return view.extend({
@@ -122,6 +211,13 @@ return view.extend({
 		var lang = localStorage.getItem('tippro-lang') || status.language || 'fa';
 		var theme = localStorage.getItem('tippro-theme') || status.theme || 'light';
 		var mode = status.mode || 'fastest', viewMode = 'column', tab = 'connect';
+		/* Cache-bust: after an update the browser may keep the old
+		   frontend (seen: frontend 1.1.7 vs backend 1.1.8). Reload
+		   once with a version query so UI matches backend. */
+		if (status.version && status.version !== TP_FRONTEND && typeof sessionStorage !== 'undefined' && typeof location !== 'undefined' && !sessionStorage.getItem('tippro-reloaded-' + status.version)) {
+			sessionStorage.setItem('tippro-reloaded-' + status.version, '1');
+			location.replace(location.pathname + '?tpv=' + encodeURIComponent(status.version));
+		}
 		var root = E('div', { 'class': 'tp' + (theme === 'dark' ? ' dark' : '') });
 		root.appendChild(E('style', {}, [CSS]));
 		var body = E('div'); root.appendChild(body);
@@ -138,31 +234,49 @@ return view.extend({
 		function draw() {
 			body.innerHTML = '';
 			body.setAttribute('dir', t().dir);
+			var logo = E('span', { 'class': 'brand' });
+			logo.innerHTML = '<svg width="44" height="34" viewBox="0 0 64 48" aria-hidden="true"><defs>'
+				+ '<linearGradient id="tpk1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9BE7FB"/><stop offset="1" stop-color="#35B6E9"/></linearGradient>'
+				+ '<linearGradient id="tpk2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9EFFF"/></linearGradient></defs>'
+				+ '<path d="M4 44 L20 16 L32 34 L40 44 Z" fill="url(#tpk1)"/>'
+				+ '<path d="M26 44 L44 6 L60 44 Z" fill="url(#tpk2)"/></svg>'
+				+ '<span><span class="word">T<span class="dot">i</span>psTop<b>Network</b></span>'
+				+ '<div class="sub">TipPro Router</div></span>';
 			var head = E('div', { 'class': 'card head' }, [
-				E('span', { 'class': 'word' }, ['TipsTop', E('b', {}, ['Network']), ' · TipPro']),
-				E('span', { 'class': 'muted' }, ['v' + TP_FRONTEND + (status.version && status.version !== TP_FRONTEND ? ' / بک‌اند v' + status.version + ' ⚠' : '')]),
-				seg([['fa','فارسی'],['en','English']], lang, function(v){ lang=v; localStorage.setItem('tippro-lang',v); setSetting('language',v); draw(); }),
-				seg([['light',t().light],['dark',t().dark]], theme, function(v){ theme=v; localStorage.setItem('tippro-theme',v); root.className='tp'+(v==='dark'?' dark':''); setSetting('theme',v); draw(); })
+				logo,
+				E('span', { 'class': 'ver' }, ['v' + TP_FRONTEND + (status.version && status.version !== TP_FRONTEND ? ' / backend v' + status.version + ' ⚠' : '')]),
+				E('span', { 'class': 'roundbtns' }, [
+					E('button', { 'class': 'roundbtn', title: t().lang, click: function(){ lang = lang === 'fa' ? 'en' : 'fa'; localStorage.setItem('tippro-lang',lang); setSetting('language',lang); draw(); } }, [lang === 'fa' ? 'EN' : 'فا']),
+					E('button', { 'class': 'roundbtn', title: t().theme, click: function(){ theme = theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('tippro-theme',theme); root.className='tp'+(theme==='dark'?' dark':''); setSetting('theme',theme); draw(); } }, [theme === 'dark' ? '☀' : '☾'])
+				])
 			]);
 			body.appendChild(head);
 			if (!status.passwall2) body.appendChild(E('div', { 'class': 'warn' }, [t().passwallMissing]));
 			else if (!status.xray) body.appendChild(E('div', { 'class': 'warn' }, [t().xrayMissing]));
 
-			body.appendChild(E('div', { 'class': 'card' }, [
-				seg([['connect',t().connect],['configs',t().configs],['devices',t().devices],['settings',t().settings],['log',t().log]],
-					tab, function(v){ tab=v; draw(); })
+			body.appendChild(E('div', { 'class': 'card', style: 'padding:10px' }, [
+				E('div', { 'class': 'nav' }, [['connect',t().connect],['configs',t().configs],['devices',t().devices],['settings',t().settings],['log',t().log]].map(function(o){
+					return E('button', { 'class': o[0] === tab ? 'on' : '', click: function(){ tab=o[0]; draw(); } }, [o[1]]);
+				}))
 			]));
 
 			if (tab === 'connect') {
-				var disc = E('div', { 'class': 'disc ' + (status.state || 'disconnected'), click: toggleConnect },
-					[status.state === 'disconnected' || !status.state ? t().connect : t().disconnect]);
-				body.appendChild(E('div', { 'class': 'card', style: 'text-align:center' }, [
+				var st = status.state || 'disconnected';
+				var disc = E('div', { 'class': 'discwrap ' + st }, [
+					E('div', { 'class': 'disc', click: toggleConnect },
+						[st === 'disconnected' ? t().connect : t().disconnect])
+				]);
+				body.appendChild(E('div', { 'class': 'card hero' }, [
 					disc,
-					E('div', {}, [(status.state === 'connected' ? t().connected : status.state === 'connecting' ? t().connecting : t().disconnected)]),
-					E('div', { 'class': 'muted' }, [t().exitIp + ': ' + (status.exit_ip || '—')]),
-					E('h4', {}, [t().auto]),
-					seg([['fastest',t().fastest],['gaming',t().gaming],['balance',t().balance],['manual',t().manual]], mode,
-						function(v){ mode=v; setSetting('mode',v); draw(); })
+					E('div', { 'class': 'state ' + st }, [(st === 'connected' ? t().connected : st === 'connecting' ? t().connecting : t().disconnected)]),
+					E('div', {}, [E('span', { 'class': 'exitip' }, [t().exitIp + ': ' + (status.exit_ip || '—')])]),
+					(status.core_state && status.core_state.indexOf('downloading') === 0)
+						? E('div', { 'class': 'warn' }, [t().coreDownloading]) : E('span'),
+					E('div', { 'class': 'modes' }, [
+						E('h4', {}, [t().auto]),
+						seg([['fastest',t().fastest],['gaming',t().gaming],['balance',t().balance],['manual',t().manual]], mode,
+							function(v){ mode=v; setSetting('mode',v); draw(); })
+					])
 				]));
 			}
 			if (tab === 'configs') body.appendChild(configsCard());
@@ -190,22 +304,26 @@ return view.extend({
 				var items = configs.filter(function(c){ return !q || (c.name+' '+c.host+' '+c.proto).toLowerCase().indexOf(q) >= 0; });
 				var box = E('div', { 'class': viewMode === 'grid' ? 'grid' : '' });
 				items.forEach(function(c) {
-					box.appendChild(E('div', { 'class': 'cfg' }, [
-						E('span', {}, [c.country || '🌐']),
-						E('span', { style: 'flex:1' }, [E('b', {}, [c.name || c.host]), E('div', { 'class': 'muted' }, [c.proto + ' · ' + c.host + ':' + c.port])]),
+					box.appendChild(E('div', { 'class': 'cfg' + (status.selected === c.id ? ' sel' : '') }, [
+						E('span', { 'class': 'flag' }, [c.country || '🌐']),
+						E('span', { 'class': 'meta' }, [E('b', {}, [c.name || c.host]),
+							E('div', { 'class': 'muted' }, [E('span', { 'class': 'proto' }, [(c.proto || '').toUpperCase()]), ' ' + c.host + ':' + c.port])]),
 						E('span', { 'class': 'ping' }, [c.ping != null ? c.ping + ' ms' : '—']),
-						E('button', { 'class': 'ghost', click: function(){ call('ping',{id:c.id}).then(function(r){ c.ping=r.ping; renderList(); }); } }, ['Ping']),
-						E('button', { 'class': 'ghost', click: function(){ call('config_delete',{id:c.id}).then(function(){ configs=configs.filter(function(x){return x.id!==c.id;}); renderList(); }); } }, ['✕']),
-						E('button', { 'class': 'act', click: function(){ status.selected=c.id; mode='manual'; call('connect',{id:c.id,mode:'manual'}).then(function(){ status.state='connecting'; tab='connect'; draw(); poll(); }); } }, [t().connect])
+						E('span', { 'class': 'acts' }, [
+							E('button', { 'class': 'ghost', click: function(){ call('ping',{id:c.id}).then(function(r){ c.ping=r.ping; renderList(); }); } }, ['Ping']),
+							E('button', { 'class': 'ghost', click: function(){ call('config_delete',{id:c.id}).then(function(){ configs=configs.filter(function(x){return x.id!==c.id;}); renderList(); }); } }, ['✕']),
+							E('button', { 'class': 'act', click: function(){ status.selected=c.id; mode='manual'; call('connect',{id:c.id,mode:'manual'}).then(function(r){ status.state='connecting'; if (r && r.core_downloading) status.core_state='downloading '+r.core_downloading; tab='connect'; draw(); poll(); }); } }, [t().connect])
+						])
 					]));
 				});
 				list.appendChild(box);
 			}
 			search.addEventListener('input', renderList);
-			wrap.appendChild(E('div', { 'class': 'head' }, [
+			wrap.appendChild(E('div', { 'class': 'toolbar' }, [
 				seg([['column',t().viewColumn],['grid',t().viewGrid]], viewMode, function(v){ viewMode=v; renderList(); }),
 				E('button', { 'class': 'ghost', click: function(){ call('ping_all').then(function(r){ configs=r.configs||configs; renderList(); }); } }, [t().pingAll]),
 				E('button', { 'class': 'ghost', click: function(){ configs.sort(function(a,b){ return (a.ping==null?1e9:a.ping)-(b.ping==null?1e9:b.ping); }); renderList(); } }, [t().sortPing]),
+				E('span', { 'class': 'spacer' }),
 				E('button', { 'class': 'act', click: addSheet }, ['+ ' + t().add])
 			]));
 			wrap.appendChild(search); wrap.appendChild(list); renderList();
@@ -374,7 +492,15 @@ return view.extend({
 					E('button', { 'class': 'ghost', click: function(){ call('iran_update').then(function(){ callTippro().then(function(s){ status=s; draw(); }); }); } }, [t().update])
 				]),
 				E('div', { 'class': 'row' }, [
-					E('span', {}, [E('b', {}, [t().selftest])]),
+					E('span', { 'class': 'grow' }, [E('b', {}, [t().core]),
+						E('div', { 'class': 'muted' }, [t().coreDesc + ' ' + (status.singbox ? '✅ ' + t().coreReady : (status.core_state && status.core_state.indexOf('downloading') === 0 ? '⏳ ' + t().coreDownloading : '⚠ ' + t().coreMissing))])]),
+					E('button', { 'class': 'act', click: function(ev) {
+						var btn = ev && ev.currentTarget; if (btn) { btn.disabled = true; btn.textContent = t().coreDownloading; }
+						call('core_install', { core: 'sing-box' }).then(function(){ setTimeout(function(){ callTippro().then(function(s){ status=s; draw(); }); }, 8000); });
+					} }, [t().coreInstall])
+				]),
+				E('div', { 'class': 'row' }, [
+					E('span', { 'class': 'grow' }, [E('b', {}, [t().selftest])]),
 					E('button', { 'class': 'act', click: function() {
 						call('selftest').then(function(r) {
 							ui.showModal(t().selftest + ' · ' + (r.version || ''), [
@@ -434,7 +560,9 @@ return view.extend({
 			]);
 		}
 
+		var logTimer = null;
 		function loadLog(box) {
+			if (logTimer) { clearTimeout(logTimer); logTimer = null; }
 			call('log').then(function(r) {
 				box.innerHTML = '';
 				var pre = E('pre', {}, [(r.log || '').replace(/\\n/g, '\n')]);
@@ -451,6 +579,8 @@ return view.extend({
 					E('button', { 'class': 'ghost', click: function(){ loadLog(box); } }, [t().update])
 				]));
 				box.appendChild(pre);
+				/* live: refresh every 3s while the log tab is open */
+				if (tab === 'log') logTimer = setTimeout(function(){ if (tab === 'log') loadLog(box); }, 3000);
 			});
 		}
 
