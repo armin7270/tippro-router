@@ -212,12 +212,29 @@ call)
 				cp=$("$UCI" -q get "tippro.$cur_id.ping"); case "$cp" in ''|*[!0-9]*) cur_ping=null;; *) cur_ping=$cp;; esac
 			fi;;
 		esac
+		# Real dashboard/settings values (1.2.3 exact Stitch layout).
+		gw=$("$UCI" -q get network.lan.ipaddr); [ -n "$gw" ] || gw=10.0.0.1
+		conn_since=$(date -r "$STATE" +%s 2>/dev/null || echo 0)
+		wan_if=$(awk '$2=="00000000"{print $1; exit}' /proc/net/route 2>/dev/null)
+		wan_rx=0; wan_tx=0
+		if [ -n "$wan_if" ]; then
+			wan_rx=$(cat "/sys/class/net/$wan_if/statistics/rx_bytes" 2>/dev/null || echo 0)
+			wan_tx=$(cat "/sys/class/net/$wan_if/statistics/tx_bytes" 2>/dev/null || echo 0)
+		fi
+		mem_total=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+		mem_avail=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+		mem_used=$(( ${mem_total:-0} - ${mem_avail:-0} )); [ "$mem_used" -lt 0 ] && mem_used=0
+		load1=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)
+		xray_ver=""
+		if command -v xray >/dev/null 2>&1; then
+			xray_ver=$(run_timeout 2 xray version 2>/dev/null | head -1 | sed -n 's/.*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+		fi
 		upd_cache=${TIPPRO_UPDATE_CACHE:-/tmp/tippro-update.json}
 		upd_latest=$(sed -n 's/.*"latest":"\([^"]*\)".*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_avail=$(sed -n 's/.*"update_available":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_msg=$(sed -n 's/.*"message_fa":"\([^"]*\)".*/\1/p' "$upd_cache" 2>/dev/null)
 		upd_at=$(sed -n 's/.*"checked_at":\([0-9]*\).*/\1/p' "$upd_cache" 2>/dev/null)
-		printf '{"state":"%s","passwall2":%s,"xray":%s,"singbox":%s,"core_state":"%s","core_running":%s,"pw_enabled":"%s","exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"update_message":"%s","update_checked_at":"%s","language":"%s","theme":"%s","current_id":"%s","current_name":"%s","current_proto":"%s","current_host":"%s","current_port":"%s","current_country":"%s","current_ping":%s}\n' \
+		printf '{"state":"%s","passwall2":%s,"xray":%s,"singbox":%s,"core_state":"%s","core_running":%s,"pw_enabled":"%s","exit_ip":"%s","mode":"%s","selected":"%s","autostart":"%s","watchdog":"%s","iran_direct":"%s","iran_updated":"%s","iran_count":%s,"version":"%s","update_auto":"%s","update_latest":"%s","update_available":%s,"update_message":"%s","update_checked_at":"%s","language":"%s","theme":"%s","current_id":"%s","current_name":"%s","current_proto":"%s","current_host":"%s","current_port":"%s","current_country":"%s","current_ping":%s,"gateway":"%s","conn_since":%s,"wan_rx":%s,"wan_tx":%s,"mem_used":%s,"mem_total":%s,"load1":"%s","xray_version":"%s"}\n' \
 			"$state" "$pw" "$xr" "$sb" "$(json_escape "$core_state")" "$core" "$pw_enabled" "$(json_escape "$ip")" \
 			"$("$UCI" -q get tippro.main.mode)" "$("$UCI" -q get tippro.main.selected)" \
 			"$("$UCI" -q get tippro.main.autostart)" "$("$UCI" -q get tippro.main.watchdog)" \
@@ -225,7 +242,7 @@ call)
 			"$(wc -l < "${TIPPRO_IRAN_OUT:-/usr/share/tippro/iran-domains.txt}" 2>/dev/null || echo 0)" \
 			"$(cat "${TIPPRO_VERSION_FILE:-/usr/share/tippro/version}" 2>/dev/null)" "$("$UCI" -q get tippro.main.update_auto)" \
 			"$upd_latest" "${upd_avail:-0}" "$(json_escape "$upd_msg")" "$upd_at" "$("$UCI" -q get tippro.main.language)" "$("$UCI" -q get tippro.main.theme)" \
-			"$(json_escape "$cur_id")" "$(json_escape "$cur_name")" "$(json_escape "$cur_proto")" "$(json_escape "$cur_host")" "$(json_escape "$cur_port")" "$(json_escape "$cur_country")" "$cur_ping"
+			"$(json_escape "$cur_id")" "$(json_escape "$cur_name")" "$(json_escape "$cur_proto")" "$(json_escape "$cur_host")" "$(json_escape "$cur_port")" "$(json_escape "$cur_country")" "$cur_ping" "$(json_escape "$gw")" "${conn_since:-0}" "${wan_rx:-0}" "${wan_tx:-0}" "${mem_used:-0}" "${mem_total:-0}" "$(json_escape "$load1")" "$(json_escape "$xray_ver")"
 		;;
 	configs)
 		# Recovery (1.1.9): if the panel list is empty (config wiped

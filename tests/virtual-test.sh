@@ -602,10 +602,14 @@ has "وضعیت سرور فعلی را دارد" "$STCUR" '"current_id":"'
 has "سرور فعلی پینگ دارد" "$STCUR" '"current_ping":86'
 echo disconnected > "$TIPPRO_STATE"
 has "در حالت قطع سرور فعلی خالی و صادقانه است" "$(call status '{}')" '"current_id":""'
-has "نسخه فرانت 1.2.2 در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" "TP_FRONTEND = '1.2.2-r1'"
-has "طراحی استیچ خاکستری روشن در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" '#E4E6EB'
-has "طراحی استیچ زغالی تیره در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" '#16181D'
-has "پنل تمام‌صفحه است و قاب LuCI آن را قاب نمی‌کند" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" 'position:fixed;inset:0'
+has "نسخه فرانت 1.2.3 در پنل" "$(cat $PKG/htdocs/luci-static/resources/view/tippro/main.js)" "TP_FRONTEND = '1.2.3-r1'"
+has "طراحی استیچ خاکستری روشن در پنل" "$(cat $PKG/htdocs/luci-static/resources/tippro/stitch.css)" '#E4E6EB'
+has "طراحی استیچ زغالی تیره در پنل" "$(cat $PKG/htdocs/luci-static/resources/tippro/stitch.css)" '#16181D'
+has "قالب‌های عین استیچ در پنل" "$(cat $PKG/htdocs/luci-static/resources/tippro/templates.js)" 'داشبورد کنترل روتر'
+has "فونت آیکن استیچ در پنل" "$(ls $PKG/htdocs/luci-static/resources/tippro/)" 'font-0.woff2'
+has "پنل تمام‌صفحه است و قاب LuCI آن را قاب نمی‌کند" "$(cat $PKG/htdocs/luci-static/resources/tippro/stitch.css)" 'position:fixed!important;inset:0!important'
+has "وضعیت گیت‌وی و شمارنده WAN دارد" "$STCUR" '"gateway":"'
+has "وضعیت رم و بار و نسخه هسته دارد" "$STCUR" '"xray_version":"'
 has "گزارش تشخیصی بخش وای‌فای/پل LAN دارد" "$DIAGDIRTY" 'wireless / lan bridge'
 
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
