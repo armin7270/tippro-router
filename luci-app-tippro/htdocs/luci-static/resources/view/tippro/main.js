@@ -4,7 +4,7 @@
 'require ui';
 
 /* TipPro Router panel — TipsTopNetwork. FA + light by default, FA/EN, light/dark. */
-var TP_FRONTEND = '1.1.11-r1';
+var TP_FRONTEND = '1.1.12-r1';
 var callTippro = rpc.declare({ object: 'tippro', method: 'status', expect: {} });
 var TP_ACTIONS = [];
 function tpNote(what) {

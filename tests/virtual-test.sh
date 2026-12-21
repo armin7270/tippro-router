@@ -391,7 +391,7 @@ cp "$T/db.bak" "$MOCKDB"
 python3 "$ROOT/build-packages.py" >/dev/null
 has "ipk فایل conffiles دارد" "$(python3 -c "
 import tarfile,gzip,io
-d=gzip.decompress(open('$ROOT/dist/luci-app-tippro_1.1.11-r1_all.ipk','rb').read())
+d=gzip.decompress(open('$ROOT/dist/luci-app-tippro_1.1.12-r1_all.ipk','rb').read())
 tf=tarfile.open(fileobj=io.BytesIO(d)); names=tf.getnames()
 ctl=gzip.decompress(tf.extractfile('./control.tar.gz').read())
 ct=tarfile.open(fileobj=io.BytesIO(ctl))
@@ -456,5 +456,89 @@ $TIPPRO_UCI -q set 'tippro.orphan.link=anytls://pwo@orphan.example.com:37200?sni
 $TIPPRO_UCI -q set 'tippro.orphan.key=anytls|orphan.example.com|37200|pwo'
 sh $TIPPRO_IMPORT link 'anytls://pwo@orphan.example.com:37200?sni=cloudflare.com&insecure=1#orphan' >/dev/null
 has "واردات تکراری نود گمشده را می‌سازد و وصل می‌کند" "$($TIPPRO_UCI -q get tippro.orphan.pw_id)" 'node'
+# --- 1.1.12: pasted TipUI full sing-box JSON (Armin: no_valid_links) ---
+# Real TipUI shape: log/dns/inbounds/outbounds(selector+members)/route,
+# nested tls/reality/transport/obfs/domain_resolver, strategy ipv4_only.
+cat > "$T/tipui.json" <<'JSONEOF'
+{
+  "log": { "level": "warn", "timestamp": true },
+  "dns": {
+    "servers": [
+      { "type": "https", "tag": "dns-remote", "server": "8.8.8.8", "path": "/dns-query",
+        "tls": { "enabled": true, "server_name": "dns.google" }, "detour": "proxy" },
+      { "type": "https", "tag": "dns-bootstrap", "server": "1.1.1.1", "path": "/dns-query",
+        "tls": { "enabled": true, "server_name": "cloudflare-dns.com" }, "detour": "direct" },
+      { "type": "fakeip", "tag": "fakeip", "inet4_range": "198.18.0.0/15" }
+    ],
+    "rules": [ { "query_type": ["A", "AAAA"], "action": "route", "server": "fakeip" } ],
+    "final": "dns-remote",
+    "strategy": "ipv4_only"
+  },
+  "inbounds": [
+    { "type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30"], "auto_route": true },
+    { "type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1", "listen_port": 2080 }
+  ],
+  "outbounds": [
+    { "type": "selector", "tag": "proxy",
+      "outbounds": ["mamy.router · AnyTLS", "🇩🇪 آلمان · VLESS Reality", "هلند · Hysteria2", "آمریکا · TUIC"],
+      "default": "mamy.router · AnyTLS" },
+    { "type": "urltest", "tag": "auto", "outbounds": ["mamy.router · AnyTLS"],
+      "url": "https://www.gstatic.com/generate_204", "interval": "3m", "tolerance": 50 },
+    { "type": "anytls", "tag": "mamy.router · AnyTLS", "server": "sb-any.example.com",
+      "server_port": 37200, "password": "pw-any2",
+      "tls": { "enabled": true, "server_name": "cloudflare.com", "insecure": true },
+      "domain_resolver": { "server": "dns-bootstrap", "strategy": "ipv4_only" } },
+    { "type": "vless", "tag": "🇩🇪 آلمان · VLESS Reality", "server": "sb-de.example.com",
+      "server_port": 443, "uuid": "11111111-2222-3333-4444-555555555555",
+      "flow": "xtls-rprx-vision", "packet_encoding": "xudp",
+      "tls": { "enabled": true, "server_name": "www.microsoft.com",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "PUBKEY123", "short_id": "ab12" } },
+      "domain_resolver": { "server": "dns-bootstrap", "strategy": "ipv4_only" } },
+    { "type": "hysteria2", "tag": "هلند · Hysteria2", "server": "sb-nl.example.com",
+      "server_ports": ["8443:8450"], "hop_interval": "30s", "password": "pw-hy2",
+      "obfs": { "type": "salamander", "password": "obfs-pw2" },
+      "tls": { "enabled": true, "server_name": "sb-nl.example.com", "alpn": ["h3"], "insecure": false },
+      "domain_resolver": { "server": "dns-bootstrap", "strategy": "ipv4_only" } },
+    { "type": "tuic", "tag": "آمریکا · TUIC", "server": "203.0.113.10", "server_port": 443,
+      "uuid": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "password": "pw-tuic2",
+      "congestion_control": "bbr", "udp_relay_mode": "native",
+      "tls": { "enabled": true, "server_name": "sb-us.example.com", "alpn": ["h3"], "insecure": false },
+      "domain_resolver": { "server": "dns-bootstrap", "strategy": "ipv4_only" } },
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": {
+    "rules": [ { "action": "sniff" }, { "protocol": "dns", "action": "hijack-dns" } ],
+    "final": "proxy",
+    "default_domain_resolver": { "server": "dns-bootstrap", "strategy": "ipv4_only" }
+  }
+}
+JSONEOF
+# pasted through the panel form: LuCI JSON-escapes the whole text
+python3 -c "
+import json,sys
+print(json.dumps({'link': open('$T/tipui.json').read()}))" > "$T/rpcd-input.json"
+has "چسباندن JSON کامل TipUI در فرم هر ۴ کانفیگ را وارد می‌کند" "$(sh "$RPCD" call config_add < "$T/rpcd-input.json")" '"imported":4'
+has "هاست واقعی آلمان ثبت شد نه dns-bootstrap" "$(call configs '{}')" '"host":"sb-de.example.com"'
+case "$(call configs '{}')" in *'"host":"dns-bootstrap"'*|*gstatic*) FAIL=$((FAIL+1)); echo "❌ هاست جعلی dns-bootstrap/gstatic در لیست است";; *) PASS=$((PASS+1)); echo "✅ هاست جعلی در لیست نیست";; esac
+has "پرچم و کشور آلمان از JSON" "$(call configs '{}')" '🇩🇪'
+has "کشور هلند از نام فارسی JSON" "$(call configs '{}')" '🇳🇱'
+has "لینک Reality با pbk و sid ساخته شد" "$(grep 'sb-de' $MOCKDB)" 'security=reality&pbk=PUBKEY123&sid=ab12'
+has "لینک Hysteria2 با obfs و پورت hopping" "$(grep 'sb-nl' $MOCKDB)" 'sb-nl.example.com:8443'
+has "obfs-password در لینک Hysteria2 هست" "$(grep 'sb-nl' $MOCKDB)" 'obfs-password=obfs-pw2'
+# compact form + subscription fetch of the same full JSON
+python3 -c "
+import json
+cfg=json.load(open('$T/tipui.json'))
+open('$T/tipui-compact.json','w').write(json.dumps(cfg,separators=(',',':')))
+open('$T/tipui-fetch.json','w').write(json.dumps(cfg,indent=2).replace('sb-','sf-').replace('pw-','pf-').replace('203.0.113.10','203.0.113.11'))"
+has "JSON فشرده کامل هم ۴ کانفیگ می‌دهد" "$(sh $TIPPRO_IMPORT parse "$(cat $T/tipui-compact.json)")" '"count":4'
+cp "$T/tipui-fetch.json" "$MOCKFETCH"
+has "فچ اشتراک JSON کامل TipUI" "$(sh $TIPPRO_IMPORT url https://panel.example.com/sub?flag=singbox)" '"imported":4'
+# single outbound object, bare array (ws/ss/vmess), honest unsupported
+has "یک outbound تنها" "$(sh $TIPPRO_IMPORT parse '{"type":"anytls","tag":"solo","server":"solo.example.com","server_port":37200,"password":"p","tls":{"server_name":"cloudflare.com","insecure":true}}')" '"count":1'
+ARR='[{"type":"vless","tag":"ws1","server":"ws.example.com","server_port":443,"uuid":"u1","transport":{"type":"ws","path":"/tip-x","headers":{"Host":"ws.example.com"}}},{"type":"shadowsocks","tag":"ss1","server":"ss2.example.com","server_port":8388,"method":"aes-256-gcm","password":"p2"},{"type":"vmess","tag":"vm1","server":"vm2.example.com","server_port":443,"uuid":"u2"},{"type":"shadowtls","tag":"st1","server":"st.example.com","server_port":443,"version":3,"password":"p3","tls":{"server_name":"www.microsoft.com"}}]'
+has "آرایه outbounds با ws/ss/vmess" "$(sh $TIPPRO_IMPORT parse "$ARR")" '"count":3'
+has "shadowtls صادقانه پشتیبانی‌نشده گزارش می‌شود" "$(sh $TIPPRO_IMPORT parse "$ARR")" 'shadowtls'
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]

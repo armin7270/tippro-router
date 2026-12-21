@@ -64,19 +64,164 @@ extract_links() {
 	printf '%s' "$1" | tr '\r' '\n' | grep -aoE '[a-zA-Z][a-zA-Z0-9+.-]*://[^"'\''<>[:space:]\\]+' | sed 's/&amp;/\&/g; s/[]),.;]*$//'
 }
 json_field() { printf '%s' "$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -1; }
-# sing-box JSON outbounds -> share links (TipUI flag=sing-box output).
+# Percent-encode every byte outside RFC3986 unreserved (od = busybox-safe).
+urlencode() {
+	printf '%s' "$1" | od -An -tx1 | tr -d ' \n' | awk '
+		BEGIN { for (i = 0; i < 256; i++) ch[sprintf("%02x", i)] = sprintf("%c", i) }
+		{ s = $0; out = ""
+		  while (length(s) >= 2) { h = substr(s, 1, 2); c = ch[h]
+		    if (c ~ /[A-Za-z0-9._~-]/) out = out c; else out = out "%" toupper(h)
+		    s = substr(s, 3) }
+		  printf "%s", out }'
+}
+# sing-box JSON -> share links. Real recursive-descent JSON parse (awk):
+# TipUI full config (log/dns/inbounds/outbounds/route, selector+urltest
+# groups, nested tls/reality/transport/obfs/domain_resolver) pretty-printed
+# or compact, {"outbounds":[...]}, a bare outbounds array, or one outbound
+# object. The old split on "},{"type" + greedy field regex broke on pretty
+# JSON (0 configs), took server=dns-bootstrap from domain_resolver, and
+# dropped hysteria2 (obfs.type) / vless-ws (transport.type).
+# awk emits US-separated fields (tab is IFS whitespace and would collapse empties): type tag server port password uuid method username flow
+# tls sni insecure alpn pbk sid fp tr_type tr_path tr_host svc obfs_pw
+# congestion udp_relay   (values \-escaped for tab/newline/backslash)
+singbox_tsv() {
+	printf '%s' "$1" | LC_ALL=C awk '
+	function ws() { while (i <= n && substr(s,i,1) ~ /[ \t\r\n]/) i++ }
+	function hexval(h,   v,c,j) { v = 0; for (j = 1; j <= length(h); j++) { c = substr(h,j,1)
+		v = v * 16 + (index("0123456789abcdef", tolower(c)) - 1) } return v }
+	function utf8(cp) {
+		if (cp < 128) return sprintf("%c", cp)
+		if (cp < 2048) return sprintf("%c%c", 192 + int(cp/64), 128 + cp%64)
+		if (cp < 65536) return sprintf("%c%c%c", 224 + int(cp/4096), 128 + int(cp/64)%64, 128 + cp%64)
+		return sprintf("%c%c%c%c", 240 + int(cp/262144), 128 + int(cp/4096)%64, 128 + int(cp/64)%64, 128 + cp%64) }
+	function pstring(   out,c,e,cp,lo) { i++; out = ""
+		while (i <= n) { c = substr(s,i,1); i++
+			if (c == "\"") return out
+			if (c == "\\") { e = substr(s,i,1); i++
+				if (e == "n") out = out "\n"; else if (e == "t") out = out "\t"
+				else if (e == "r") out = out "\r"; else if (e == "b") out = out "\010"
+				else if (e == "f") out = out "\014"
+				else if (e == "u") { cp = hexval(substr(s,i,4)); i += 4
+					if (cp >= 55296 && cp <= 56319 && substr(s,i,2) == "\\u") {
+						lo = hexval(substr(s,i+2,4))
+						if (lo >= 56320 && lo <= 57343) { i += 6; cp = 65536 + (cp-55296)*1024 + (lo-56320) } }
+					out = out utf8(cp) }
+				else out = out e }
+			else out = out c }
+		return out }
+	function esc(v) { gsub(/\\/, "\\\\", v); gsub(/\t/, "\\t", v); gsub(/\n/, "\\n", v); gsub(/\r/, "\\r", v); return v }
+	function store(path, v) {
+		if (path == "type") F["type"] = v; else if (path == "tag") F["tag"] = v
+		else if (path == "server") F["server"] = v
+		else if (path == "server_port") F["port"] = v
+		else if (path == "server_ports[]") { if (!("port" in F)) { split(v, a, ":"); F["port"] = a[1] } }
+		else if (path == "password") F["password"] = v
+		else if (path == "uuid") F["uuid"] = v
+		else if (path == "method") F["method"] = v
+		else if (path == "username") F["username"] = v
+		else if (path == "flow") F["flow"] = v
+		else if (path == "congestion_control") F["congestion"] = v
+		else if (path == "udp_relay_mode") F["udp_relay"] = v
+		else if (path == "tls/enabled") F["tls"] = v
+		else if (path == "tls/server_name") F["sni"] = v
+		else if (path == "tls/insecure") F["insecure"] = v
+		else if (path == "tls/alpn[]") F["alpn"] = (F["alpn"] ? F["alpn"] "," v : v)
+		else if (path == "tls/reality/public_key") F["pbk"] = v
+		else if (path == "tls/reality/short_id") F["sid"] = v
+		else if (path == "tls/utls/fingerprint") F["fp"] = v
+		else if (path == "transport/type") F["tr_type"] = v
+		else if (path == "transport/path") F["tr_path"] = v
+		else if (path == "transport/host") F["tr_host"] = v
+		else if (path == "transport/service_name") F["svc"] = v
+		else if (path == "transport/headers/Host") F["tr_host"] = v
+		else if (path == "obfs/password") F["obfs_pw"] = v }
+	function emit(   k,line,keys,j) {
+		if (!("type" in F)) return
+		emitted++
+		keys = "type tag server port password uuid method username flow tls sni insecure alpn pbk sid fp tr_type tr_path tr_host svc obfs_pw congestion udp_relay"
+		split(keys, ka, " "); line = ""
+		for (j = 1; j <= length(ka); j++) line = line (j > 1 ? "\037" : "") esc(F[ka[j]])
+		print line }
+	function pvalue(path,   c,start,v) { ws(); c = substr(s,i,1)
+		if (c == "{") pobject(path)
+		else if (c == "[") parray(path)
+		else if (c == "\"") { v = pstring(); if (path != "") store(path, v) }
+		else { start = i; while (i <= n && substr(s,i,1) !~ /[,}\]]/) i++
+			v = substr(s, start, i - start); gsub(/[ \t\r\n]/, "", v)
+			if (path != "" && v != "" && v != "null") store(path, v) } }
+	function pobject(path,   k) { i++; ws()
+		if (substr(s,i,1) == "}") { i++; return }
+		while (i <= n) { ws(); k = pstring(); ws(); i++
+			pvalue(path == "" ? k : path "/" k); ws()
+			if (substr(s,i,1) == ",") { i++; continue }
+			if (substr(s,i,1) == "}") i++; return } }
+	function parray(path,   idx) { i++; ws(); idx = 0
+		if (substr(s,i,1) == "]") { i++; return }
+		while (i <= n) { idx++
+			if (path == "outbounds" || path == "endpoints") {
+				delete F; pvalue(""); emit()
+			} else pvalue(path == "" ? "[]" : path "[]")
+			ws(); if (substr(s,i,1) == ",") { i++; continue }
+			if (substr(s,i,1) == "]") i++; return } }
+	{ buf = buf $0 "\n" }
+	END { s = buf; n = length(s); i = 1; ws(); c = substr(s,i,1)
+		if (c == "[") parray("outbounds")
+		else if (c == "{") {
+			# top-level scan: outbounds/endpoints arrays, or one outbound
+			delete F; pvalue(""); if (!emitted) emit() }
+	}'
+}
 singbox_links() {
-	printf '%s' "$1" | tr -d '\n' | sed 's/},{"type"/}\n{"type"/g' | while IFS= read -r o || [ -n "$o" ]; do
-		typ=$(json_field "$o" type); srv=$(json_field "$o" server)
-		[ -n "$typ" ] && [ -n "$srv" ] || continue
-		port=$(printf '%s' "$o" | sed -n 's/.*"server_port"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p')
-		tag=$(json_field "$o" tag); pw=$(json_field "$o" password); uuid=$(json_field "$o" uuid)
-		sni=$(json_field "$o" server_name)
+	singbox_tsv "$1" | while IFS="$(printf '\037')" read -r typ tag srv port pw uuid method user flow tls sni insecure alpn pbk sid fp tr_type tr_path tr_host svc obfs_pw congestion udp_relay; do
+		case "$typ" in selector|urltest|direct|block|dns|"") continue;; esac
+		etag=$(urlencode "${tag:-$typ}")
+		case "$srv" in *:*) host="[$srv]";; *) host=$srv;; esac
+		[ -n "$srv" ] || { printf '%s://unsupported#%s\n' "$typ" "$etag"; continue; }
+		q=""
+		addq() { q="${q}${q:+&}$1"; }
+		[ -n "$sni" ] && addq "sni=$(urlencode "$sni")"
+		[ "$insecure" = "true" ] && addq "insecure=1"
 		case "$typ" in
-		anytls|hysteria2|trojan) printf '%s://%s@%s:%s?sni=%s&insecure=1#%s\n' "$typ" "$pw" "$srv" "${port:-443}" "$sni" "$tag";;
-		vless) printf 'vless://%s@%s:%s?security=tls&sni=%s#%s\n' "$uuid" "$srv" "${port:-443}" "$sni" "$tag";;
-		tuic) printf 'tuic://%s:%s@%s:%s?sni=%s#%s\n' "$uuid" "$pw" "$srv" "${port:-443}" "$sni" "$tag";;
-		shadowsocks) printf 'ss://%s@%s:%s#%s\n' "$(printf '%s:%s' "$(json_field "$o" method)" "$pw" | base64 | tr -d '\n=')" "$srv" "${port:-8388}" "$tag";;
+		anytls|hysteria2|trojan)
+			[ "$typ" = hysteria2 ] && [ -n "$obfs_pw" ] && { addq "obfs=salamander"; addq "obfs-password=$(urlencode "$obfs_pw")"; }
+			[ "$typ" = trojan ] && { addq "security=tls"; }
+			case "$tr_type" in ws|httpupgrade|grpc)
+				addq "type=$tr_type"
+				[ -n "$tr_path" ] && addq "path=$(urlencode "$tr_path")"
+				[ -n "$tr_host" ] && addq "host=$(urlencode "$tr_host")"
+				[ -n "$svc" ] && addq "serviceName=$(urlencode "$svc")";; esac
+			printf '%s://%s@%s:%s%s#%s\n' "$typ" "$(urlencode "$pw")" "$host" "${port:-443}" "${q:+?$q}" "$etag";;
+		vless)
+			q="encryption=none"
+			if [ -n "$pbk" ]; then addq "security=reality"; addq "pbk=$(urlencode "$pbk")"
+				[ -n "$sid" ] && addq "sid=$(urlencode "$sid")"
+			elif [ "$tls" = "true" ]; then addq "security=tls"; else addq "security=none"; fi
+			[ -n "$sni" ] && addq "sni=$(urlencode "$sni")"
+			[ -n "$fp" ] && addq "fp=$(urlencode "$fp")"
+			[ -n "$flow" ] && addq "flow=$(urlencode "$flow")"
+			case "$tr_type" in ws|httpupgrade|grpc)
+				addq "type=$tr_type"
+				[ -n "$tr_path" ] && addq "path=$(urlencode "$tr_path")"
+				[ -n "$tr_host" ] && addq "host=$(urlencode "$tr_host")"
+				[ -n "$svc" ] && addq "serviceName=$(urlencode "$svc")";; esac
+			printf 'vless://%s@%s:%s?%s#%s\n' "$uuid" "$host" "${port:-443}" "$q" "$etag";;
+		vmess)
+			vjson=$(printf '{"v":"2","ps":"%s","add":"%s","port":"%s","id":"%s","aid":"0","scy":"auto","net":"%s","type":"none","host":"%s","path":"%s","tls":"%s","sni":"%s"}' \
+				"$(json_escape "$tag")" "$srv" "${port:-443}" "$uuid" "${tr_type:-tcp}" \
+				"$(json_escape "$tr_host")" "$(json_escape "$tr_path")" \
+				"$([ "$tls" = true ] && echo tls)" "$(json_escape "$sni")")
+			printf 'vmess://%s#%s\n' "$(printf '%s' "$vjson" | base64 | tr -d '\n')" "$etag";;
+		tuic)
+			[ -n "$alpn" ] && addq "alpn=$(urlencode "$alpn")"
+			[ -n "$congestion" ] && addq "congestion_control=$(urlencode "$congestion")"
+			[ -n "$udp_relay" ] && addq "udp_relay_mode=$(urlencode "$udp_relay")"
+			[ "$insecure" = "true" ] && addq "allow_insecure=1"
+			printf 'tuic://%s:%s@%s:%s%s#%s\n' "$uuid" "$(urlencode "$pw")" "$host" "${port:-443}" "${q:+?$q}" "$etag";;
+		shadowsocks)
+			printf 'ss://%s@%s:%s#%s\n' "$(printf '%s:%s' "$method" "$pw" | base64 | tr -d '\n=' | tr '+/' '-_')" "$host" "${port:-8388}" "$etag";;
+		socks|http)
+			printf '%s://%s:%s@%s:%s#%s\n' "$typ" "$(urlencode "$user")" "$(urlencode "$pw")" "$host" "${port:-1080}" "$etag";;
+		*) printf '%s://unsupported#%s\n' "$typ" "$etag";;
 		esac
 	done
 }
@@ -99,12 +244,27 @@ clash_links() {
 # plain links / whole-body base64 / base64 with header lines / JSON / YAML.
 normalise() {
 	raw=$(printf '%s' "$1" | tr '\r' '\n')
+	trimmed=$(printf '%s' "$raw" | sed 's/^[[:space:]]*//')
+	# JSON (full sing-box config / outbounds / single outbound): parse as
+	# JSON only; never let extract_links invent a config from the urltest
+	# probe URL (https://www.gstatic.com/generate_204) inside it.
+	case "$trimmed" in
+	'{'*|'['*)
+		out=$(singbox_links "$raw")
+		[ -n "$out" ] && { printf '%s\n' "$out"; return; }
+		out=$(extract_links "$raw" | grep -av 'generate_204')
+		[ -n "$out" ] && { printf '%s\n' "$out"; return; }
+		printf '%s\n' "$raw"; return;;
+	esac
 	case "$raw" in *'"outbounds"'*) out=$(singbox_links "$raw"); [ -n "$out" ] && { printf '%s\n' "$out"; return; };; esac
 	case "$raw" in *'proxies:'*) out=$(clash_links "$raw"); [ -n "$out" ] && { printf '%s\n' "$out"; return; };; esac
-	out=$(extract_links "$raw")
+	out=$(extract_links "$raw" | grep -av 'generate_204')
 	[ -n "$out" ] && { printf '%s\n' "$out"; return; }
 	decoded=$(printf '%s' "$raw" | grep -avE '^(#|//|subscription|profile|Content|<!|<)' | b64decode)
-	out=$(extract_links "$decoded")
+	dtrim=$(printf '%s' "$decoded" | sed 's/^[[:space:]]*//')
+	case "$dtrim" in '{'*|'['*)
+		out=$(singbox_links "$decoded"); [ -n "$out" ] && { printf '%s\n' "$out"; return; };; esac
+	out=$(extract_links "$decoded" | grep -av 'generate_204')
 	[ -n "$out" ] && { printf '%s\n' "$out"; return; }
 	out=$(singbox_links "$raw"); [ -n "$out" ] && { printf '%s\n' "$out"; return; }
 	out=$(clash_links "$raw"); [ -n "$out" ] && { printf '%s\n' "$out"; return; }
