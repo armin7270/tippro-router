@@ -86,6 +86,25 @@ if [ -f "$GEO_DIR/geosite.dat" ] && [ -f "$GEO_DIR/geoip.dat" ]; then
 	setv 'passwall2.rulenode.default_node' "$pw_id"
 	setv 'passwall2.rulenode.domainStrategy' IPOnDemand
 	setv 'passwall2.rulenode.domainMatcher' hybrid
+	# Explicit proxy rule FIRST (1.1.10): claude.ai/anthropic.com sit
+	# behind Cloudflare anycast; with domainStrategy=IPOnDemand the
+	# Iran ip_list (geoip:ir) can match a resolved anycast IP (or a
+	# poisoned DNS answer) and send Muse direct into the filter,
+	# while YouTube still works. A domain rule for Muse assigned to
+	# the selected node, created BEFORE the Iran rule (UCI section
+	# order = shunt rule order), wins before any IP rule is checked.
+	# Delete+recreate both sections so order is deterministic even
+	# on routers where Iran already exists from older versions.
+	"$UCI" -q delete 'passwall2.AIProxy' 2>/dev/null
+	"$UCI" -q delete 'passwall2.Iran' 2>/dev/null
+	"$UCI" -q delete 'passwall2.rulenode.AIProxy' 2>/dev/null
+	"$UCI" -q delete 'passwall2.rulenode.Iran' 2>/dev/null
+	setv 'passwall2.AIProxy' shunt_rules
+	setv 'passwall2.AIProxy.remarks' AIProxy
+	setv 'passwall2.AIProxy.network' 'tcp,udp'
+	setv 'passwall2.AIProxy.domain_list' 'domain:claude.ai, domain:anthropic.com, domain:claude.com'
+	setv 'passwall2.AIProxy.group' AI
+	setv 'passwall2.rulenode.AIProxy' "$pw_id"
 	# Iran rule: only geosite:ir / geoip:ir, nothing China-default.
 	setv 'passwall2.Iran' shunt_rules
 	setv 'passwall2.Iran.remarks' Iran
@@ -93,9 +112,7 @@ if [ -f "$GEO_DIR/geosite.dat" ] && [ -f "$GEO_DIR/geoip.dat" ]; then
 	setv 'passwall2.Iran.domain_list' 'geosite:ir'
 	setv 'passwall2.Iran.ip_list' 'geoip:ir'
 	setv 'passwall2.Iran.group' IR
-	if [ "$iran" = 0 ]; then
-		"$UCI" -q delete 'passwall2.rulenode.Iran' 2>/dev/null
-	else
+	if [ "$iran" != 0 ]; then
 		setv 'passwall2.rulenode.Iran' _direct
 	fi
 	# Neutralise China-default shunt assignments if present: those
