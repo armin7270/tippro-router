@@ -57,7 +57,10 @@ EOF
 cat > "$T/bin/curl" <<'EOF'
 #!/bin/sh
 # fake curl: socks probe fails unless TUNNEL_OK; fetch prints $MOCKFETCH
-case "$*" in *socks5*) [ -n "${TUNNEL_OK:-}" ] && exit 0 || exit 7;; esac
+case "$*" in *socks5*)
+  case "$*" in *claude.ai*) [ -n "${MOCKCLAUDE:-}" ] && { echo "http=$MOCKCLAUDE time=0.1s"; exit 0; };; esac
+  case "$*" in *'http=%{http_code}'*) [ -n "${TUNNEL_OK:-}" ] && { echo "http=200 time=0.1s"; exit 0; } || { echo "http=000 time=0s"; exit 7; };; esac
+  [ -n "${TUNNEL_OK:-}" ] && exit 0 || exit 7;; esac
 out=""; prev=""
 for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
 case "$*" in *api.github.com*) body=$(cat "$MOCKGH");; *) body=$(cat "$MOCKFETCH") || exit 1;; esac
@@ -388,7 +391,7 @@ cp "$T/db.bak" "$MOCKDB"
 python3 "$ROOT/build-packages.py" >/dev/null
 has "ipk فایل conffiles دارد" "$(python3 -c "
 import tarfile,gzip,io
-d=gzip.decompress(open('$ROOT/dist/luci-app-tippro_1.1.9-r1_all.ipk','rb').read())
+d=gzip.decompress(open('$ROOT/dist/luci-app-tippro_1.1.10-r1_all.ipk','rb').read())
 tf=tarfile.open(fileobj=io.BytesIO(d)); names=tf.getnames()
 ctl=gzip.decompress(tf.extractfile('./control.tar.gz').read())
 ct=tarfile.open(fileobj=io.BytesIO(ctl))
@@ -400,11 +403,26 @@ SID=$($TIPPRO_UCI -q show tippro | sed -n "s/^tippro\.\([^.=]*\)\.host='\{0,1\}t
 $TIPPRO_UCI -q set "tippro.$SID.pw_id=deletednode"; touch "$MOCKCORE"
 has "اتصال با pw_id کهنه خودش تعمیر می‌شود" "$(call connect "{\"id\":\"$SID\",\"mode\":\"manual\"}")" '"ok":true'
 has "لاگ زنده اقدام‌ها را با ساعت دارد" "$(call log '{}')" 'connect'
-has "گزارش تشخیصی لاگ اخیر واقعی دارد" "$(call diagnostic '{"actions":"x","frontend":"1.1.9-r1"}')" 'tippro call'
+has "گزارش تشخیصی لاگ اخیر واقعی دارد" "$(call diagnostic '{"actions":"x","frontend":"1.1.10-r1"}')" 'tippro call'
 
 # connect lock: second parallel apply is a no-op
 mkdir -p "$T/apply.lock"
 has "apply هم‌زمان قفل می‌شود" "$(TIPPRO_APPLY_LOCK=$T/apply.lock sh $PKG/root/usr/share/tippro/apply.sh nodeX; echo rc=$?)" 'rc=0'
 rmdir "$T/apply.lock"
+# --- 1.1.10: claude.ai explicit proxy rule before Iran + site probes ---
+touch "$MOCKCORE"
+has "اتصال برای قانون Muse" "$(call connect "{\"id\":\"$SID\",\"mode\":\"manual\"}")" '"ok":true'
+has "قانون AIProxy دامنه Muse دارد" "$(grep -F 'passwall2.AIProxy.domain_list=' $MOCKDB)" 'domain:claude.ai'
+has "قانون AIProxy دامنه Anthropic دارد" "$(grep -F 'passwall2.AIProxy.domain_list=' $MOCKDB)" 'domain:anthropic.com'
+has "AIProxy به نود انتخابی وصل است نه مستقیم" "$(grep -F 'passwall2.rulenode.AIProxy=' $MOCKDB)" 'passwall2.rulenode.AIProxy=node'
+AI_LINE=$(grep -n '^passwall2.AIProxy=shunt_rules' $MOCKDB | head -1 | cut -d: -f1)
+IR_LINE=$(grep -n '^passwall2.Iran=shunt_rules' $MOCKDB | head -1 | cut -d: -f1)
+ok "قانون Muse قبل از قانون ایران است" "$([ -n "$AI_LINE" ] && [ -n "$IR_LINE" ] && [ "$AI_LINE" -lt "$IR_LINE" ] && echo 1)" "1"
+DIAG3=$(TIPPRO_SITE_PROBE=1 TUNNEL_OK=1 MOCKCLAUDE=403 call diagnostic '{"actions":"x","frontend":"1.1.10-r1"}')
+has "گزارش تست سایت Muse دارد" "$DIAG3" 'claude.ai route=proxy(socks1070)'
+has "گزارش تست سایت یوتیوب دارد" "$DIAG3" 'www.youtube.com route=proxy(socks1070)'
+has "گزارش کد 403 Muse را ثبت می‌کند" "$DIAG3" 'http=403'
+has "گزارش برای 403 راهنمای صادقانه کانفیگ دیگر می‌دهد" "$DIAG3" 'choose another config/server'
+case "$DIAG3" in *SECRETTOKEN123*|*SECRETPASS*) FAIL=$((FAIL+1)); echo "❌ راز در گزارش تست سایت نشت کرد";; *) PASS=$((PASS+1)); echo "✅ گزارش تست سایت بدون راز است";; esac
 echo "---- FINAL PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" = 0 ]
