@@ -77,14 +77,24 @@ call)
 		;;
 	connect)
 		if ! has_passwall2; then printf '{"ok":false,"error":"passwall2_missing"}\n'; exit 0; fi
-		if ! has_xray; then printf '{"ok":false,"error":"xray_missing"}\n'; exit 0; fi
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 		mode=$(printf '%s' "$input" | sed -n 's/.*"mode":"\([^"]*\)".*/\1/p')
 		[ -n "$id" ] && uci -q set "tippro.main.selected=$id"
 		[ -n "$mode" ] && uci -q set "tippro.main.mode=$mode"
 		uci -q commit tippro
-		# Hand the selected node to PassWall2 and restart it. Node mapping is
-		# done by matching remark/host in passwall2 UCI when present.
+		pw_id=$(uci -q get "tippro.$id.pw_id")
+		if [ -z "$pw_id" ]; then
+			# Config stored but no PassWall2 node yet: try importing its link.
+			link=$(uci -q get "tippro.$id.link")
+			[ -n "$link" ] && /usr/share/tippro/import.sh link "$link" >/dev/null 2>&1
+			pw_id=$(uci -q get "tippro.$id.pw_id")
+		fi
+		if [ -z "$pw_id" ]; then printf '{"ok":false,"error":"node_missing"}\n'; exit 0; fi
+		uci -q set "passwall2.@global[0].enabled=1"
+		uci -q set "passwall2.@global[0].node=$pw_id"
+		uci -q set "passwall2.@global[0].tcp_node=$pw_id"
+		uci -q set "passwall2.@global[0].udp_node=$pw_id"
+		uci -q commit passwall2
 		/etc/init.d/passwall2 restart >/dev/null 2>&1
 		echo connecting > /tmp/tippro.state
 		printf '{"ok":true,"state":"connecting"}\n'
@@ -95,8 +105,8 @@ call)
 		printf '{"ok":true,"state":"disconnected"}\n'
 		;;
 	config_add)
-		link=$(printf '%s' "$input" | sed -n 's/.*"link":"\([^"]*\)".*/\1/p')
-		/usr/share/tippro/parse-link.sh "$link"
+		link=$(printf '%s' "$input" | sed -n 's/.*"link":"\([^"]*\)".*/\1/p' | sed 's/\\n/\n/g; s/\\\//\//g')
+		/usr/share/tippro/import.sh link "$link"
 		;;
 	config_delete)
 		id=$(printf '%s' "$input" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
@@ -104,9 +114,8 @@ call)
 		printf '{"ok":true}\n'
 		;;
 	subscription_update)
-		url=$(printf '%s' "$input" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p')
-		[ -n "$url" ] && { uci -q set "tippro.main.subscription_url=$url"; uci -q commit tippro; }
-		/usr/share/tippro/subscription.sh
+		url=$(printf '%s' "$input" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p' | sed 's/\\\//\//g')
+		/usr/share/tippro/import.sh url "$url"
 		;;
 	settings)
 		key=$(printf '%s' "$input" | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
