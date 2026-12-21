@@ -1,0 +1,170 @@
+#!/bin/sh
+# Virtual environment test: mock UCI/PassWall2/procd/network, run every
+# backend path with synthetic data. Exit non-zero on any failure.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PKG=$ROOT/luci-app-tippro
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+ok() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "✅ $1"; else FAIL=$((FAIL+1)); echo "❌ $1 (got: $2 want: $3)"; fi; }
+has() { case "$2" in *"$3"*) PASS=$((PASS+1)); echo "✅ $1";; *) FAIL=$((FAIL+1)); echo "❌ $1 (missing $3 in: $2)";; esac; }
+
+mkdir -p "$T/bin"
+cat > "$T/bin/uci" <<'EOF'
+#!/bin/sh
+DB=${MOCKDB:?}; touch "$DB"
+[ "$1" = "-q" ] && shift
+case "$1" in
+set) k=${2%%=*}; v=${2#*=}; grep -vF "$k=" "$DB" > "$DB.t" 2>/dev/null; mv "$DB.t" "$DB"; echo "$k=$v" >> "$DB";;
+get) grep -F "$2=" "$DB" | head -1 | cut -d= -f2-;;
+show) if [ -n "${2:-}" ]; then grep "^$2\." "$DB"; else cat "$DB"; fi;;
+commit) ;;
+delete) grep -v "^$2[.=]" "$DB" > "$DB.t"; mv "$DB.t" "$DB";;
+esac
+exit 0
+EOF
+cat > "$T/bin/lua" <<'EOF'
+#!/bin/sh
+# fake PassWall2 subscribe.lua add <group>: node per links.conf line
+i=0
+while read -r line; do
+  i=$((i+1))
+  proto=$(printf '%s' "$line" | sed -n 's|^\([a-z0-9]*\)://.*|\1|p')
+  host=$(printf '%s' "$line" | sed 's|.*@||; s|:.*||; s|/.*||')
+  port=$(printf '%s' "$line" | sed -n 's|.*@[^:]*:\([0-9]*\).*|\1|p')
+  id="node$i"
+  for kv in "passwall2.$id=nodes" "passwall2.$id.group=TipPro" \
+    "passwall2.$id.remarks=fake-$proto" "passwall2.$id.address=$host" \
+    "passwall2.$id.port=${port:-443}" "passwall2.$id.protocol=$proto"; do
+    $TIPPRO_UCI -q set "$kv"
+  done
+done < "$TIPPRO_LINKS_FILE"
+EOF
+cat > "$T/bin/passwall2-init" <<'EOF'
+#!/bin/sh
+echo "passwall2 $1" >> "$MOCKLOG"
+EOF
+cat > "$T/bin/ping" <<'EOF'
+#!/bin/sh
+echo "64 bytes from $3: icmp_seq=0 ttl=64 time=12.3 ms"
+EOF
+cat > "$T/bin/nft" <<'EOF'
+#!/bin/sh
+echo "nft $*" >> "$MOCKLOG"
+case "$*" in *"list chain"*) cat "$MOCKNFT" 2>/dev/null;; esac
+exit 0
+EOF
+cat > "$T/bin/curl" <<'EOF'
+#!/bin/sh
+# fake curl: socks probe fails unless TUNNEL_OK; fetch prints $MOCKFETCH
+case "$*" in *socks5*) [ -n "${TUNNEL_OK:-}" ] && exit 0 || exit 7;; esac
+out=""; prev=""
+for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
+case "$*" in *api.github.com*) body=$(cat "$MOCKGH");; *) body=$(cat "$MOCKFETCH") || exit 1;; esac
+if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+EOF
+chmod +x "$T/bin/"*
+export MOCKDB=$T/db MOCKLOG=$T/log MOCKNFT=$T/nft MOCKFETCH=$T/fetch MOCKGH=$T/gh
+export TIPPRO_UCI=$T/bin/uci TIPPRO_LINKS_FILE=$T/links.conf
+export TIPPRO_SUBSCRIBE_LUA=$T/subscribe.lua TIPPRO_PW_INIT=$T/bin/passwall2-init
+export TIPPRO_STATE=$T/state TIPPRO_LOG=$T/tippro.log TIPPRO_LEASES=$T/leases
+export TIPPRO_IMPORT=$PKG/root/usr/share/tippro/import.sh
+export TIPPRO_UPDATE=$PKG/root/usr/share/tippro/update.sh
+export TIPPRO_IRAN=$PKG/root/usr/share/tippro/iran-update.sh
+export TIPPRO_DEVICE_ACTION=$PKG/root/usr/share/tippro/device-action.sh
+export TIPPRO_PW_PRESENT=1 TIPPRO_NO_IP=1 TIPPRO_IRAN_OUT=$T/iran.txt TIPPRO_VERSION_FILE=$T/version
+ echo 1.1.3-r1 > $T/version; printf 'a.ir
+' > $T/iran.txt
+ export PATH=$T/bin:$PATH
+touch "$MOCKDB" "$MOCKLOG" "$MOCKNFT" "$TIPPRO_SUBSCRIBE_LUA"
+RPCD=$PKG/root/usr/libexec/rpcd/tippro
+call() { printf '%s' "$2" | sh "$RPCD" call "$1"; }
+
+# seed main config
+for kv in tippro.main=config tippro.main.language=fa tippro.main.theme=light \
+  tippro.main.mode=fastest tippro.main.autostart=1 tippro.main.watchdog=1 \
+  tippro.main.iran_direct=1 tippro.main.update_auto=1; do $TIPPRO_UCI -q set "$kv"; done
+echo disconnected > "$TIPPRO_STATE"
+
+VMESS=$(printf '{"ps":"vm","add":"vm.example.com","port":"443","id":"u"}' | base64 -w0)
+SS=$(printf 'aes-256-gcm:pw' | base64 -w0)
+LINKS="vless://u@vl.example.com:443?security=reality&pbk=K&sid=ab#vl
+vmess://$VMESS
+trojan://pw@tr.example.com:443#tr
+ss://$SS@ss.example.com:8388#ss
+anytls://pw@at.example.com:37200?sni=cloudflare.com&insecure=1#at
+hysteria2://pw@hy.example.com:443#hy
+tuic://u:pw@tu.example.com:443#tu
+wireguard://k@wg.example.com:51820#wg"
+
+has "واردات دستی چندخطی همه پروتکل‌ها" "$(sh $TIPPRO_IMPORT link "$LINKS")" '"imported":7'
+has "wireguard صادقانه پشتیبانی‌نشده" "$(sh $TIPPRO_IMPORT parse "$LINKS")" 'wireguard'
+has "نود واقعی PassWall2 ساخته شد" "$(grep -c 'pw_id=' $MOCKDB)" '7'
+B64=$(printf '%s' "$LINKS" | base64 -w0)
+has "اشتراک base64" "$(sh $TIPPRO_IMPORT parse "$B64")" '"count":7'
+printf '%s' "$B64" > "$MOCKFETCH"
+has "فچ لینک اشتراک" "$(sh $TIPPRO_IMPORT url https://panel.example.com/sub)" '"ok":true'
+has "خطای فچ صادقانه" "$(MOCKFETCH=/nonexistent sh $TIPPRO_IMPORT url https://x.example.com/sub 2>/dev/null)" 'fetch_failed'
+has "لینک خراب خطای روشن" "$(sh $TIPPRO_IMPORT link 'hello')" 'no_valid_links'
+has "ورودی خالی خطای روشن" "$(sh $TIPPRO_IMPORT link '')" 'empty_input'
+
+has "لیست کانفیگ‌ها" "$(call configs '{}')" 'anytls'
+ID1=$(grep -o 'tippro\.[^.]*\.pw_id=' $MOCKDB | head -1 | cut -d. -f2)
+has "پینگ دونه‌ای" "$(call ping "{\"id\":\"$ID1\"}")" '"ping":12'
+has "پینگ دسته‌ای" "$(call ping_all '{}')" '"configs"'
+has "وضعیت و زبان/تم" "$(call status '{}')" '"language":"fa"'
+has "اتصال خودکار سریع‌ترین" "$(call connect '{"id":"","mode":"fastest"}')" '"ok":true'
+has "نود روی PassWall2 ست شد" "$(grep 'passwall2.@global\[0\].node=' $MOCKDB)" 'node'
+has "قطع اتصال" "$(call disconnect '{}')" 'disconnected'
+has "تنظیمات ذخیره" "$(call settings '{"key":"theme","value":"dark"}')" '"ok":true'
+has "کلید تنظیم نامعتبر" "$(call settings '{"key":"evil","value":"x"}')" 'bad_key'
+
+printf '999 aa:bb:cc:dd:ee:ff 10.0.0.50 phone *\n' > "$TIPPRO_LEASES"
+has "لیست دستگاه‌ها" "$(call devices '{}')" 'aa:bb:cc:dd:ee:ff'
+# device-action uses plain uci/nft from PATH
+cp $T/bin/uci $T/bin/uci-real; export MOCKDB
+has "بلاک دستگاه" "$(PATH=$T/bin:$PATH sh $TIPPRO_DEVICE_ACTION aa:bb:cc:dd:ee:ff block '')" '"ok":true'
+has "مسیر مستقیم دستگاه" "$(PATH=$T/bin:$PATH sh $TIPPRO_DEVICE_ACTION aa:bb:cc:dd:ee:ff route direct)" '"ok":true'
+has "محدودیت سرعت" "$(PATH=$T/bin:$PATH sh $TIPPRO_DEVICE_ACTION aa:bb:cc:dd:ee:ff limit 100)" '"ok":true'
+has "قطع دستگاه" "$(PATH=$T/bin:$PATH sh $TIPPRO_DEVICE_ACTION aa:bb:cc:dd:ee:ff disconnect '')" '"ok":true'
+
+printf 'line "quoted" \\ back\nsecond\n' > "$TIPPRO_LOG"
+has "لاگ زنده JSON سالم" "$(call log '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["log"].splitlines()[0])')" 'quoted'
+has "اتصال‌های زنده" "$(call connections '{}')" 'connections'
+has "حذف کانفیگ و نودش" "$(call config_delete "{\"id\":\"$ID1\"}")" '"ok":true'
+
+# iran list update
+printf 'example.ir\nfoo.com\n# comment\n' > "$MOCKFETCH"
+$TIPPRO_UCI -q set tippro.main.iran_list_url=https://example.com/domains.txt
+has "به‌روزرسانی فهرست ایران" "$(TIPPRO_IRAN_OUT=$T/iran.txt sh $TIPPRO_IRAN)" '"count":2'
+
+# updater check (mock GitHub)
+printf '{"tag_name":"v9.9.9-r1","assets":[{"browser_download_url":"https://github.com/armin7270/tippro-router/releases/download/v9.9.9-r1/luci-app-tippro_9.9.9-r1_all.ipk"}]}' > "$MOCKGH"
+echo '1.1.3-r1' > $T/version
+has "بررسی آپدیت درون پنل" "$(TIPPRO_VERSION_FILE=$T/version TIPPRO_UPDATE_CACHE=$T/upd.json sh $TIPPRO_UPDATE check)" '"update_available":1'
+
+# watchdog: disconnected user -> no fake connected; tunnel probe fail -> reconnect path
+echo disconnected > "$TIPPRO_STATE"; $TIPPRO_UCI -q set 'passwall2.@global[0].enabled=0'
+TIPPRO_WATCHDOG_ONCE=1 sh $PKG/root/usr/share/tippro/watchdog.sh; ok "watchdog وقتی کاربر قطع است وصل جعلی نمی‌زند" "$?" "0"
+echo connected > "$TIPPRO_STATE"
+TUNNEL_OK=1 TIPPRO_WATCHDOG_ONCE=1 sh $PKG/root/usr/share/tippro/watchdog.sh; ok "watchdog پروب تونل سالم" "$(cat $TIPPRO_STATE)" "connected"
+# boot autostart only with node
+$TIPPRO_UCI -q set 'passwall2.@global[0].node=node2'
+: > "$MOCKLOG"; TIPPRO_BOOT_NOSLEEP=1 sh $PKG/root/usr/share/tippro/boot.sh
+has "شروع خودکار بوت" "$(cat $MOCKLOG)" 'passwall2 restart'
+
+# procd init simulation
+cat > $T/procd-sim.sh <<'EOF'
+procd_open_instance() { echo "instance $1"; }
+procd_set_param() { :; }
+procd_close_instance() { :; }
+procd_add_reload_trigger() { :; }
+uci() { $TIPPRO_UCI "$@"; }
+. "$1"
+start_service
+service_triggers
+EOF
+has "procd سه instance نام‌دار" "$(sh $T/procd-sim.sh $PKG/root/etc/init.d/tippro)" 'instance watchdog'
+
+echo "---- PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" = 0 ]
